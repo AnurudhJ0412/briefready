@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BriefReady — Turn Vague Requests into Clear, Editable Briefs</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2317202a'/%3E%3Ctext x='16' y='21' font-family='sans-serif' font-size='13' font-weight='700' fill='%23fff' text-anchor='middle'%3EBR%3C/text%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">BR</div>
+        <div>
+          <h1 class="brand-title">BriefReady</h1>
+          <p class="brand-subtitle">Separate confirmed facts from unclear wording and missing decisions — without inventing assumptions.</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <span class="privacy-pill" title="All text analysis runs locally in your browser">
+          <span class="dot-local" aria-hidden="true"></span>
+          Local &amp; Private
+        </span>
+        <span id="saveStatus" class="save-status" aria-live="polite">Saved locally</span>
+        <button type="button" id="btnCopyAll" class="btn btn-primary">Copy Full Review</button>
+        <button type="button" id="btnDownloadMd" class="btn btn-secondary">Download .md</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <!-- LEFT COLUMN: Raw Request Input + Quoted Original -->
+    <aside class="pane-left" aria-label="Project Request Input and Original Quote">
+      <section class="card card-input">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">1. Paste Client Request</h2>
+            <p class="card-hint">Paste an email, chat snippet, or message, or try a sample below.</p>
+          </div>
+          <button type="button" id="btnClearInput" class="btn btn-ghost btn-sm">Clear</button>
+        </div>
+
+        <div class="sample-bar" role="group" aria-label="Sample client requests">
+          <span class="sample-label">Try sample:</span>
+          <div id="sampleButtons" class="sample-buttons"></div>
+        </div>
+
+        <label for="requestInput" class="sr-only">Client project request text</label>
+        <textarea
+          id="requestInput"
+          class="request-textarea"
+          rows="7"
+          placeholder="Paste a client request here, e.g.: Build a modern website quickly..."
+        ></textarea>
+
+        <div id="dirtyBanner" class="dirty-banner hidden" role="status">
+          <span>Input edited — click <strong>Review Request</strong> to update extracted findings (your manual edits below will be replaced).</span>
+        </div>
+
+        <div class="input-footer">
+          <span class="char-meta" id="charMeta">0 words · Ctrl+Enter to review</span>
+          <button type="button" id="btnAnalyze" class="btn btn-primary">Review Request</button>
+        </div>
+      </section>
+
+      <section class="card card-quote">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Original Request (Quoted)</h2>
+            <p class="card-hint">Verbatim wording cited alongside your review.</p>
+          </div>
+          <div class="quote-controls">
+            <label class="toggle-inline">
+              <input type="checkbox" id="toggleHighlights" checked />
+              <span>Highlights</span>
+            </label>
+            <button type="button" id="btnCopyQuote" class="btn btn-ghost btn-sm">Copy</button>
+          </div>
+        </div>
+
+        <div class="legend-row">
+          <span class="legend-chip"><span class="swatch swatch-confirmed"></span>Confirmed</span>
+          <span class="legend-chip"><span class="swatch swatch-unclear"></span>Unclear / Vague</span>
+        </div>
+
+        <blockquote id="quotedOriginal" class="quoted-box" aria-live="polite"></blockquote>
+      </section>
+    </aside>
+
+    <!-- RIGHT COLUMN: Review Output, Draft Brief, Checklist, Client Questions -->
+    <section class="pane-right" aria-label="Brief Review Results">
+      <!-- Summary & Section Navigation -->
+      <div class="readiness-bar card">
+        <div class="readiness-left">
+          <div class="stat-pills">
+            <span class="stat-pill stat-confirmed"><strong id="countConfirmed">0</strong> Confirmed</span>
+            <span class="stat-pill stat-unclear"><strong id="countUnclear">0</strong> Unclear</span>
+            <span class="stat-pill stat-missing"><strong id="countMissing">0</strong> Missing</span>
+          </div>
+          <div class="readiness-meter">
+            <span id="readinessLabel" class="readiness-label">Awaiting Request</span>
+            <div class="meter-track" aria-hidden="true">
+              <div id="readinessFill" class="meter-fill" style="width: 0%"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="section-tabs" role="tablist" aria-label="View filter">
+          <button type="button" class="tab-btn active" data-filter="all" role="tab" aria-selected="true">All</button>
+          <button type="button" class="tab-btn" data-filter="findings" role="tab" aria-selected="false">Findings</button>
+          <button type="button" class="tab-btn" data-filter="brief" role="tab" aria-selected="false">Draft Brief</button>
+          <button type="button" class="tab-btn" data-filter="checklist" role="tab" aria-selected="false">Checklist</button>
+          <button type="button" class="tab-btn" data-filter="questions" role="tab" aria-selected="false">Questions</button>
+        </div>
+      </div>
+
+      <!-- SECTION: Findings Breakdown -->
+      <section class="review-section" data-section="findings">
+        <div class="findings-grid">
+          <!-- Confirmed -->
+          <article class="card finding-card finding-confirmed">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">
+                  <span class="badge badge-confirmed">Confirmed</span>
+                  Explicit Requirements
+                </h2>
+                <p class="card-hint">Stated directly in the request with exact phrase citation.</p>
+              </div>
+              <button type="button" id="btnAddConfirmed" class="btn btn-ghost btn-sm">+ Add</button>
+            </div>
+            <div id="confirmedList" class="items-list"></div>
+          </article>
+
+          <!-- Unclear -->
+          <article class="card finding-card finding-unclear">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">
+                  <span class="badge badge-unclear">Unclear</span>
+                  Vague or Hedged Wording
+                </h2>
+                <p class="card-hint">Subjective, unbounded, or tentative phrases needing definition.</p>
+              </div>
+              <button type="button" id="btnAddUnclear" class="btn btn-ghost btn-sm">+ Add</button>
+            </div>
+            <div id="unclearList" class="items-list"></div>
+          </article>
+
+          <!-- Missing -->
+          <article class="card finding-card finding-missing">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">
+                  <span class="badge badge-missing">Missing</span>
+                  Unsettled Decisions
+                </h2>
+                <p class="card-hint">Important scoping details the request did not state.</p>
+              </div>
+              <button type="button" id="btnAddMissing" class="btn btn-ghost btn-sm">+ Add</button>
+            </div>
+            <div id="missingList" class="items-list"></div>
+          </article>
+        </div>
+      </section>
+
+      <!-- SECTION: Editable Draft Project Brief -->
+      <section class="card review-section" data-section="brief">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">2. Editable Draft Brief</h2>
+            <p class="card-hint">Built strictly from confirmed facts. Unresolved fields are marked <code>To be confirmed</code>.</p>
+          </div>
+          <div class="card-actions">
+            <button type="button" id="btnResetEdits" class="btn btn-ghost btn-sm" title="Re-run analyzer and discard manual edits">Reset to Scan</button>
+            <button type="button" id="btnCopyBrief" class="btn btn-secondary btn-sm">Copy Brief</button>
+          </div>
+        </div>
+
+        <div class="brief-fields" id="briefFields">
+          <div class="field-group field-full">
+            <label for="briefTitle">Project Title</label>
+            <input type="text" id="briefTitle" class="field-input" data-brief-key="projectTitle" />
+          </div>
+
+          <div class="field-group field-full">
+            <label for="briefOverview">Brief Overview</label>
+            <textarea id="briefOverview" class="field-textarea" rows="2" data-brief-key="overview"></textarea>
+          </div>
+
+          <div class="field-group">
+            <label for="briefDeliverables">Deliverables &amp; Pages</label>
+            <textarea id="briefDeliverables" class="field-textarea" rows="3" data-brief-key="deliverablesAndPages"></textarea>
+          </div>
+
+          <div class="field-group">
+            <label for="briefFeatures">Confirmed Features</label>
+            <textarea id="briefFeatures" class="field-textarea" rows="3" data-brief-key="confirmedFeatures"></textarea>
+          </div>
+
+          <div class="field-group">
+            <label for="briefTimeline">Timeline &amp; Milestones</label>
+            <textarea id="briefTimeline" class="field-textarea" rows="2" data-brief-key="timelineAndMilestones"></textarea>
+          </div>
+
+          <div class="field-group">
+            <label for="briefBudget">Budget &amp; Commercials</label>
+            <textarea id="briefBudget" class="field-textarea" rows="2" data-brief-key="budgetAndCommercials"></textarea>
+          </div>
+
+          <div class="field-group">
+            <label for="briefResponsibilities">Responsibilities &amp; Assets</label>
+            <textarea id="briefResponsibilities" class="field-textarea" rows="2" data-brief-key="responsibilitiesAndAssets"></textarea>
+          </div>
+
+          <div class="field-group">
+            <label for="briefTechnical">Technical &amp; Hosting Constraints</label>
+            <textarea id="briefTechnical" class="field-textarea" rows="2" data-brief-key="technicalConstraints"></textarea>
+          </div>
+
+          <div class="field-group field-full">
+            <label for="briefDoD">Definition of Done &amp; Sign-off</label>
+            <textarea id="briefDoD" class="field-textarea" rows="2" data-brief-key="definitionOfDone"></textarea>
+          </div>
+        </div>
+      </section>
+
+      <!-- SECTION: Deliverables Checklist -->
+      <section class="card review-section" data-section="checklist">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">3. Deliverables Checklist</h2>
+            <p class="card-hint">Track confirmed deliverables separately from items still marked <code>To be confirmed</code>.</p>
+          </div>
+          <div class="card-actions">
+            <button type="button" id="btnAddChecklist" class="btn btn-ghost btn-sm">+ Add Item</button>
+            <button type="button" id="btnCopyChecklist" class="btn btn-secondary btn-sm">Copy Checklist</button>
+          </div>
+        </div>
+
+        <div id="checklistContainer" class="checklist-list"></div>
+      </section>
+
+      <!-- SECTION: Prioritised Client Questions -->
+      <section class="card review-section" data-section="questions">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">4. Prioritised Questions for the Client</h2>
+            <p class="card-hint">Edit, toggle, or reprioritise questions, then copy a ready-to-send message.</p>
+          </div>
+          <div class="card-actions">
+            <label class="toggle-inline">
+              <input type="checkbox" id="toggleGreeting" checked />
+              <span>Include greeting</span>
+            </label>
+            <button type="button" id="btnAddQuestion" class="btn btn-ghost btn-sm">+ Add Question</button>
+            <button type="button" id="btnCopyQuestions" class="btn btn-primary btn-sm">Copy Client Message</button>
+          </div>
+        </div>
+
+        <div id="questionsContainer" class="questions-list"></div>
+      </section>
+    </section>
+  </main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script defer src="js/samples.js"></script>
+  <script defer src="js/analyzer.js"></script>
+  <script defer src="js/exporter.js"></script>
+  <script defer src="js/app.js"></script>
+</body>
+</html>

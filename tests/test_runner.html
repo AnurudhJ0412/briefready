@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>BriefReady Test Runner</title>
+</head>
+<body>
+  <pre id="results"></pre>
+  <script src="../js/samples.js"></script>
+  <script src="../js/analyzer.js"></script>
+  <script src="../js/exporter.js"></script>
+  <script>
+    (function () {
+      const { analyzeRequest, SAMPLES, Exporter, TBD } = window.BriefReady;
+      const results = [];
+      let passed = 0;
+      let failed = 0;
+
+      function assert(name, cond, detail) {
+        if (cond) {
+          passed += 1;
+          results.push('PASS: ' + name);
+        } else {
+          failed += 1;
+          results.push('FAIL: ' + name + (detail ? ' -> ' + detail : ''));
+        }
+      }
+
+      // 1. Problem statement example: "Build a modern website quickly."
+      const r1 = analyzeRequest('Build a modern website quickly.');
+      assert('R1 extracts website as Confirmed', r1.confirmed.some((c) => /website/i.test(c.quote)));
+      assert('R1 flags "modern" as Unclear', r1.unclear.some((u) => u.quote.toLowerCase() === 'modern'));
+      assert('R1 flags "quickly" as Unclear', r1.unclear.some((u) => u.quote.toLowerCase() === 'quickly'));
+      assert('R1 flags missing decisions (pages, features, timeline, content, budget)', r1.missing.length >= 5);
+      assert('R1 marks unresolved brief fields To be confirmed', r1.brief.confirmedFeatures.includes(TBD) && r1.brief.budgetAndCommercials.includes(TBD));
+      assert('R1 generates prioritised client questions', r1.questions.length >= 3 && r1.questions[0].priority === 'P1');
+
+      // 2. Mixed Bakery Email: hedging/negation guard
+      const r2 = analyzeRequest(SAMPLES[1].text);
+      assert('R2 confirms Home/Menu/About pages', r2.confirmed.filter((c) => c.category === 'Deliverable').length >= 3);
+      assert('R2 confirms June 15 deadline', r2.confirmed.some((c) => c.category === 'Timeline' && /June 15/.test(c.quote)));
+      assert('R2 does NOT confirm hedged "online ordering"', !r2.confirmed.some((c) => /online ordering/i.test(c.quote)));
+      assert('R2 flags "maybe also add online ordering" or "online ordering" as Unclear', r2.unclear.some((u) => /online ordering/i.test(u.quote)));
+      assert('R2 flags "not sure about photos yet" as Unclear', r2.unclear.some((u) => /photos/i.test(u.quote)));
+      assert('R2 flags "affordable" as Unclear', r2.unclear.some((u) => u.quote.toLowerCase() === 'affordable'));
+
+      // 3. Detailed SaaS Landing Page
+      const r3 = analyzeRequest(SAMPLES[2].text);
+      assert('R3 confirms 3-page marketing site', r3.confirmed.some((c) => /3-page/i.test(c.quote)));
+      assert('R3 confirms $3,200 budget', r3.confirmed.some((c) => c.category === 'Budget' && /3,200/.test(c.quote)));
+      assert('R3 confirms May 30 timeline', r3.confirmed.some((c) => c.category === 'Timeline' && /May 30/.test(c.quote)));
+      assert('R3 confirms Webflow constraint', r3.confirmed.some((c) => /Webflow/i.test(c.quote)));
+      assert('R3 has higher readiness score than vague R1', r3.readiness.score > r1.readiness.score);
+
+      // 4. Hedged Fitness MVP: negated budget & negated deadline
+      const r4 = analyzeRequest(SAMPLES[3].text);
+      assert('R4 does NOT confirm negated deadline or budget', !r4.confirmed.some((c) => c.category === 'Timeline' || c.category === 'Budget'));
+      assert('R4 flags ASAP and user-friendly as Unclear', r4.unclear.some((u) => /ASAP/i.test(u.quote)) && r4.unclear.some((u) => /user-friendly/i.test(u.quote)));
+
+      // 5. Empty input
+      const rEmpty = analyzeRequest('   ');
+      assert('Empty input returns 0 findings safely', rEmpty.confirmed.length === 0 && rEmpty.unclear.length === 0 && rEmpty.missing.length === 0);
+
+      // 6. Exporter formats cleanly
+      const md = Exporter.formatFullMarkdown(r1);
+      assert('Markdown export includes quoted original request', md.includes('> Build a modern website quickly.'));
+      assert('Markdown export includes checklist and client questions', md.includes('## 5. Deliverables Checklist') && md.includes('## 6. Questions for the Client'));
+
+      const summary = `TOTAL: ${passed + failed}, PASSED: ${passed}, FAILED: ${failed}`;
+      document.getElementById('results').textContent = summary + '\n\n' + results.join('\n');
+    })();
+  </script>
+</body>
+</html>
