@@ -1,34 +1,80 @@
 /**
- * BriefReady — Interactive Editable Workspace Controller
+ * BriefReady — Round 3 Workspace & Client Clarification View Controller
  */
 (function (global) {
   'use strict';
 
-  const STORAGE_KEY = 'briefready_state_v1';
-  const { SAMPLES, analyzeRequest, Exporter, TBD } = global.BriefReady;
+  const STORAGE_KEY = 'briefready_state_v2';
+  const RULES_STORAGE_KEY = 'briefready_custom_domains_v1';
+
+  const {
+    SAMPLES,
+    SAMPLE_THREAD,
+    SAMPLE_CLIENT_REPLY,
+    Domains,
+    analyzeRequest,
+    analyzeThread,
+    getActiveDomainRules,
+    computeCompletenessAndRisk,
+    encodeClarificationPayload,
+    decodeClarificationPayload,
+    parseAndSyncClientReply,
+    Exporter,
+    TBD
+  } = global.BriefReady;
 
   let state = null;
-  let activeSampleId = null;
+  let customDomains = null;
   let activeFilter = 'all';
   let activeHighlightId = null;
   let toastTimer = null;
+  let previewingClientView = false;
 
   const dom = {};
 
   function init() {
     cacheDom();
+    loadCustomDomains();
+    renderDomainOptions();
     renderSampleChips();
     loadInitialState();
     bindEvents();
+    checkUrlHashRoute();
     renderAll();
   }
 
   function cacheDom() {
-    dom.requestInput = document.getElementById('requestInput');
+    dom.mainWorkspace = document.getElementById('mainWorkspace');
+    dom.workspaceTopActions = document.getElementById('workspaceTopActions');
+    dom.clientResponseView = document.getElementById('clientResponseView');
+    dom.clientViewTitle = document.getElementById('clientViewTitle');
+    dom.clientViewError = document.getElementById('clientViewError');
+    dom.clientViewQuote = document.getElementById('clientViewQuote');
+    dom.clientQuestionsForm = document.getElementById('clientQuestionsForm');
+    dom.btnExitClientView = document.getElementById('btnExitClientView');
+    dom.btnClientGenerateCopy = document.getElementById('btnClientGenerateCopy');
+    dom.btnClientApplyDirect = document.getElementById('btnClientApplyDirect');
+    dom.clientReplyPreviewWrap = document.getElementById('clientReplyPreviewWrap');
+    dom.clientReplyPreview = document.getElementById('clientReplyPreview');
+
+    dom.domainSelect = document.getElementById('domainSelect');
+    dom.btnAutoDomain = document.getElementById('btnAutoDomain');
     dom.sampleButtons = document.getElementById('sampleButtons');
+
+    dom.modeSingleBtn = document.getElementById('modeSingleBtn');
+    dom.modeThreadBtn = document.getElementById('modeThreadBtn');
+    dom.threadCountBadge = document.getElementById('threadCountBadge');
+    dom.singleInputWrap = document.getElementById('singleInputWrap');
+    dom.threadInputWrap = document.getElementById('threadInputWrap');
+    dom.threadMessagesList = document.getElementById('threadMessagesList');
+    dom.btnAddThreadMsg = document.getElementById('btnAddThreadMsg');
+    dom.btnAnalyzeThread = document.getElementById('btnAnalyzeThread');
+
+    dom.requestInput = document.getElementById('requestInput');
     dom.dirtyBanner = document.getElementById('dirtyBanner');
     dom.charMeta = document.getElementById('charMeta');
     dom.btnAnalyze = document.getElementById('btnAnalyze');
+    dom.btnAddFollowupQuick = document.getElementById('btnAddFollowupQuick');
     dom.btnClearInput = document.getElementById('btnClearInput');
     dom.btnCopyQuote = document.getElementById('btnCopyQuote');
     dom.toggleHighlights = document.getElementById('toggleHighlights');
@@ -38,8 +84,20 @@
     dom.countUnclear = document.getElementById('countUnclear');
     dom.countMissing = document.getElementById('countMissing');
     dom.readinessLabel = document.getElementById('readinessLabel');
+    dom.riskDrivers = document.getElementById('riskDrivers');
     dom.readinessFill = document.getElementById('readinessFill');
     dom.saveStatus = document.getElementById('saveStatus');
+
+    dom.btnToggleAgencyRules = document.getElementById('btnToggleAgencyRules');
+    dom.agencyRulesPanel = document.getElementById('agencyRulesPanel');
+    dom.agencyDomainLabel = document.getElementById('agencyDomainLabel');
+    dom.agencyRulesList = document.getElementById('agencyRulesList');
+    dom.btnResetDomainRules = document.getElementById('btnResetDomainRules');
+    dom.btnAddAgencyRule = document.getElementById('btnAddAgencyRule');
+    dom.btnCloseAgencyRules = document.getElementById('btnCloseAgencyRules');
+
+    dom.threadDiffSection = document.getElementById('threadDiffSection');
+    dom.threadDiffList = document.getElementById('threadDiffList');
 
     dom.confirmedList = document.getElementById('confirmedList');
     dom.unclearList = document.getElementById('unclearList');
@@ -57,8 +115,19 @@
     dom.btnCopyBrief = document.getElementById('btnCopyBrief');
     dom.btnCopyChecklist = document.getElementById('btnCopyChecklist');
     dom.btnCopyQuestions = document.getElementById('btnCopyQuestions');
+    dom.questionFormatSelect = document.getElementById('questionFormatSelect');
     dom.toggleGreeting = document.getElementById('toggleGreeting');
 
+    dom.btnCopyClarifyLink = document.getElementById('btnCopyClarifyLink');
+    dom.btnPreviewClientView = document.getElementById('btnPreviewClientView');
+    dom.btnDownloadClientForm = document.getElementById('btnDownloadClientForm');
+
+    dom.clientReplyInput = document.getElementById('clientReplyInput');
+    dom.btnInsertSampleReply = document.getElementById('btnInsertSampleReply');
+    dom.btnSyncReply = document.getElementById('btnSyncReply');
+    dom.syncBanner = document.getElementById('syncBanner');
+
+    dom.btnPrintPdf = document.getElementById('btnPrintPdf');
     dom.btnCopyAll = document.getElementById('btnCopyAll');
     dom.btnDownloadMd = document.getElementById('btnDownloadMd');
     dom.toast = document.getElementById('toast');
@@ -68,6 +137,57 @@
     dom.reviewSections = Array.from(document.querySelectorAll('.review-section'));
   }
 
+  function loadCustomDomains() {
+    try {
+      const saved = localStorage.getItem(RULES_STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed && parsed.general && Array.isArray(parsed.general.rules)) {
+          customDomains = parsed;
+          // Restore regexes from defaults where needed
+          const defaults = Domains.cloneDefaultDomains();
+          Object.keys(defaults).forEach((k) => {
+            if (!customDomains[k]) {
+              customDomains[k] = defaults[k];
+            } else {
+              customDomains[k].detectRe = defaults[k].detectRe;
+            }
+          });
+          return;
+        }
+      }
+    } catch (_) {
+      // Ignore corrupt rule storage
+    }
+    customDomains = Domains.cloneDefaultDomains();
+  }
+
+  function persistCustomDomains() {
+    try {
+      const serializable = {};
+      Object.keys(customDomains).forEach((k) => {
+        serializable[k] = {
+          id: customDomains[k].id,
+          label: customDomains[k].label,
+          rules: customDomains[k].rules
+        };
+      });
+      localStorage.setItem(RULES_STORAGE_KEY, JSON.stringify(serializable));
+    } catch (_) {
+      // Ignore quota errors
+    }
+  }
+
+  function renderDomainOptions() {
+    dom.domainSelect.innerHTML = '';
+    Object.keys(customDomains).forEach((key) => {
+      const opt = document.createElement('option');
+      opt.value = key;
+      opt.textContent = customDomains[key].label;
+      dom.domainSelect.appendChild(opt);
+    });
+  }
+
   function loadInitialState() {
     try {
       const saved = localStorage.getItem(STORAGE_KEY);
@@ -75,19 +195,29 @@
         const parsed = JSON.parse(saved);
         if (parsed && typeof parsed.originalText === 'string' && parsed.brief) {
           state = parsed;
-          dom.requestInput.value = state.originalText;
+          if (!Array.isArray(state.threadMessages) || state.threadMessages.length === 0) {
+            state.threadMessages = [{ id: 'msg-1', label: 'Message 1 · Initial Request', timestamp: nowStamp(), text: state.originalText }];
+          }
+          if (!state.domainId || !customDomains[state.domainId]) {
+            state.domainId = 'general';
+          }
+          dom.domainSelect.value = state.domainId;
+          dom.requestInput.value = state.mode === 'thread' ? (state.threadMessages[0].text || '') : state.originalText;
           updateCharMeta();
           return;
         }
       }
     } catch (_) {
-      // Ignore storage read errors
+      // Ignore corrupt state and load clean default
     }
 
     const firstSample = SAMPLES[0];
-    activeSampleId = firstSample.id;
     dom.requestInput.value = firstSample.text;
-    state = analyzeRequest(firstSample.text);
+    dom.domainSelect.value = firstSample.domain || 'website';
+    state = analyzeRequest(firstSample.text, {
+      domainId: dom.domainSelect.value,
+      customDomains
+    });
     updateCharMeta();
     persistState();
   }
@@ -110,25 +240,98 @@
       btn.dataset.sampleId = sample.id;
       btn.textContent = sample.label;
       btn.addEventListener('click', () => {
-        activeSampleId = sample.id;
         dom.requestInput.value = sample.text;
-        runFreshAnalysis(sample.text);
+        dom.domainSelect.value = sample.domain || Domains.suggestDomain(sample.text);
+        runFreshSingleAnalysis(sample.text);
         showToast(`Loaded sample: ${sample.channel}`);
       });
       dom.sampleButtons.appendChild(btn);
     });
+
+    // Thread sample chip
+    const threadBtn = document.createElement('button');
+    threadBtn.type = 'button';
+    threadBtn.className = 'sample-chip';
+    threadBtn.dataset.sampleId = SAMPLE_THREAD.id;
+    threadBtn.textContent = SAMPLE_THREAD.label;
+    threadBtn.addEventListener('click', () => {
+      dom.domainSelect.value = SAMPLE_THREAD.domain;
+      state.mode = 'thread';
+      state.threadMessages = SAMPLE_THREAD.messages.map((m) => ({ ...m }));
+      runThreadAnalysis();
+      showToast('Loaded 3-message thread with scope additions & contradictions');
+    });
+    dom.sampleButtons.appendChild(threadBtn);
   }
 
   function updateSampleChipActive() {
     const chips = dom.sampleButtons.querySelectorAll('.sample-chip');
     chips.forEach((chip) => {
+      if (chip.dataset.sampleId === SAMPLE_THREAD.id) {
+        chip.classList.toggle('active', state.mode === 'thread' && state.threadMessages.length === SAMPLE_THREAD.messages.length && state.threadMessages[0].text === SAMPLE_THREAD.messages[0].text);
+        return;
+      }
       const match = SAMPLES.find((s) => s.id === chip.dataset.sampleId);
-      const isMatch = match && match.text.trim() === dom.requestInput.value.trim();
+      const isMatch = state.mode !== 'thread' && match && match.text.trim() === dom.requestInput.value.trim();
       chip.classList.toggle('active', Boolean(isMatch));
     });
   }
 
   function bindEvents() {
+    window.addEventListener('hashchange', checkUrlHashRoute);
+
+    dom.domainSelect.addEventListener('change', () => {
+      reanalyzeCurrentMode();
+      renderAgencyRules();
+      showToast(`Switched domain to ${customDomains[dom.domainSelect.value].label}`);
+    });
+
+    dom.btnAutoDomain.addEventListener('click', () => {
+      const text = state.mode === 'thread' ? (state.threadMessages || []).map((m) => m.text).join('\n') : dom.requestInput.value;
+      const suggested = Domains.suggestDomain(text);
+      dom.domainSelect.value = suggested;
+      reanalyzeCurrentMode();
+      renderAgencyRules();
+      showToast(`Detected domain: ${customDomains[suggested].label}`);
+    });
+
+    dom.modeSingleBtn.addEventListener('click', () => switchInputMode('single'));
+    dom.modeThreadBtn.addEventListener('click', () => switchInputMode('thread'));
+
+    dom.btnAddFollowupQuick.addEventListener('click', () => {
+      const baseText = dom.requestInput.value.trim();
+      state.threadMessages = [
+        { id: 'msg-1', label: 'Message 1 · Initial Request', timestamp: nowStamp(), text: baseText },
+        { id: 'msg-2', label: 'Message 2 · Follow-up', timestamp: nowStamp(), text: '' }
+      ];
+      state.mode = 'thread';
+      renderInputMode();
+      const textareas = dom.threadMessagesList.querySelectorAll('.thread-msg-text');
+      if (textareas[1]) textareas[1].focus();
+    });
+
+    dom.btnAddThreadMsg.addEventListener('click', () => {
+      const n = state.threadMessages.length + 1;
+      state.threadMessages.push({
+        id: `msg-${Date.now()}`,
+        label: `Message ${n} · Follow-up`,
+        timestamp: nowStamp(),
+        text: ''
+      });
+      renderThreadInputs();
+      persistState();
+    });
+
+    dom.btnAnalyzeThread.addEventListener('click', () => {
+      const hasContent = state.threadMessages.some((m) => (m.text || '').trim().length > 0);
+      if (!hasContent) {
+        showToast('Enter text in at least one message first');
+        return;
+      }
+      runThreadAnalysis();
+      showToast('Thread analyzed & revision diffs updated');
+    });
+
     dom.requestInput.addEventListener('input', () => {
       updateCharMeta();
       updateSampleChipActive();
@@ -139,19 +342,22 @@
     dom.requestInput.addEventListener('keydown', (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
         e.preventDefault();
-        runFreshAnalysis(dom.requestInput.value);
+        runFreshSingleAnalysis(dom.requestInput.value);
       }
     });
 
     dom.btnAnalyze.addEventListener('click', () => {
-      runFreshAnalysis(dom.requestInput.value);
+      runFreshSingleAnalysis(dom.requestInput.value);
       showToast('Request reviewed');
     });
 
     dom.btnClearInput.addEventListener('click', () => {
-      activeSampleId = null;
       dom.requestInput.value = '';
-      runFreshAnalysis('');
+      dom.clientReplyInput.value = '';
+      dom.syncBanner.classList.add('hidden');
+      state.mode = 'single';
+      state.threadMessages = [];
+      runFreshSingleAnalysis('');
       dom.requestInput.focus();
     });
 
@@ -174,6 +380,42 @@
       });
     });
 
+    // Agency Rules Panel
+    dom.btnToggleAgencyRules.addEventListener('click', () => {
+      const hidden = dom.agencyRulesPanel.classList.toggle('hidden');
+      if (!hidden) renderAgencyRules();
+    });
+    dom.btnCloseAgencyRules.addEventListener('click', () => {
+      dom.agencyRulesPanel.classList.add('hidden');
+    });
+    dom.btnResetDomainRules.addEventListener('click', () => {
+      const defaults = Domains.cloneDefaultDomains();
+      const key = dom.domainSelect.value;
+      customDomains[key] = defaults[key];
+      persistCustomDomains();
+      renderAgencyRules();
+      reanalyzeCurrentMode();
+      showToast('Reset domain rules to defaults');
+    });
+    dom.btnAddAgencyRule.addEventListener('click', () => {
+      const key = dom.domainSelect.value;
+      customDomains[key].rules.push({
+        id: `custom-${Date.now()}`,
+        title: 'Custom agency requirement (edit me)',
+        category: 'Agency Check',
+        risk: 'High',
+        detectRe: 'custom_keyword_placeholder',
+        impact: 'Specify why missing this increases delivery risk.',
+        question: 'Please confirm this custom project requirement.',
+        acceptanceCriterion: 'Custom agency acceptance criterion verified before sign-off.',
+        enabled: true
+      });
+      persistCustomDomains();
+      renderAgencyRules();
+      reanalyzeCurrentMode();
+    });
+
+    // Brief Fields
     dom.briefInputs.forEach((input) => {
       input.addEventListener('input', () => {
         const key = input.dataset.briefKey;
@@ -184,7 +426,7 @@
     });
 
     dom.btnResetEdits.addEventListener('click', () => {
-      runFreshAnalysis(dom.requestInput.value);
+      reanalyzeCurrentMode();
       showToast('Reset to fresh scan');
     });
 
@@ -225,6 +467,7 @@
         id: `miss-manual-${Date.now()}`,
         status: 'Missing',
         category: 'Scope',
+        risk: 'Medium',
         title: 'Missing decision (edit me)',
         impact: 'Specify why this needs an answer before build.',
         priority: 'P2'
@@ -249,9 +492,11 @@
       state.questions.push({
         id: `q-manual-${Date.now()}`,
         priority: 'P2',
+        dimension: 'scope',
         text: 'New question for the client (edit me)',
         sourceTag: 'Added manually',
-        included: true
+        included: true,
+        resolved: false
       });
       persistState();
       renderQuestions();
@@ -266,8 +511,79 @@
     });
 
     dom.btnCopyQuestions.addEventListener('click', () => {
-      const msg = Exporter.formatClientMessage(state.questions, dom.toggleGreeting.checked);
+      const msg = Exporter.formatClientMessage(
+        state.questions,
+        dom.toggleGreeting.checked,
+        dom.questionFormatSelect.value
+      );
       copyAndToast(msg, 'Client questions copied');
+    });
+
+    // Improvement 2: Clarification Link, Preview & Auto-Sync
+    dom.btnCopyClarifyLink.addEventListener('click', async () => {
+      const openQ = (state.questions || []).filter((q) => q.included !== false && !q.resolved && q.text.trim());
+      if (openQ.length === 0) {
+        showToast('No open questions to share');
+        return;
+      }
+      const token = encodeClarificationPayload(state);
+      const base = window.location.href.split('#')[0];
+      const url = `${base}#respond=${token}`;
+      await copyAndToast(url, 'Client Clarification Link copied');
+    });
+
+    dom.btnPreviewClientView.addEventListener('click', () => {
+      const openQ = (state.questions || []).filter((q) => q.included !== false && !q.resolved && q.text.trim());
+      if (openQ.length === 0) {
+        showToast('No open questions to preview');
+        return;
+      }
+      const token = encodeClarificationPayload(state);
+      const decoded = decodeClarificationPayload(token);
+      if (decoded.payload) {
+        previewingClientView = true;
+        openClientResponseView(decoded.payload, null, true);
+      }
+    });
+
+    dom.btnDownloadClientForm.addEventListener('click', () => {
+      const openQ = (state.questions || []).filter((q) => q.included !== false && !q.resolved && q.text.trim());
+      if (openQ.length === 0) {
+        showToast('No open questions to export');
+        return;
+      }
+      const token = encodeClarificationPayload(state);
+      const decoded = decodeClarificationPayload(token);
+      if (decoded.payload) {
+        const html = Exporter.generateStandaloneClientFormHtml(decoded.payload);
+        Exporter.downloadFile('briefready-client-form.html', html, 'text/html;charset=utf-8');
+        showToast('Downloaded standalone client form (.html)');
+      }
+    });
+
+    dom.btnExitClientView.addEventListener('click', () => {
+      previewingClientView = false;
+      if (window.location.hash.startsWith('#respond=')) {
+        try {
+          history.replaceState(null, '', window.location.href.split('#')[0]);
+        } catch (_) {
+          window.location.hash = '';
+        }
+      }
+      closeClientResponseView();
+    });
+
+    dom.btnInsertSampleReply.addEventListener('click', () => {
+      dom.clientReplyInput.value = SAMPLE_CLIENT_REPLY;
+      showToast('Inserted sample client reply');
+    });
+
+    dom.btnSyncReply.addEventListener('click', () => {
+      runSyncClientReply(dom.clientReplyInput.value);
+    });
+
+    dom.btnPrintPdf.addEventListener('click', () => {
+      window.print();
     });
 
     dom.btnCopyAll.addEventListener('click', () => {
@@ -285,13 +601,199 @@
     });
   }
 
-  function runFreshAnalysis(text) {
-    state = analyzeRequest(text);
+  function switchInputMode(mode) {
+    if (mode === state.mode) return;
+    if (mode === 'thread') {
+      if (!Array.isArray(state.threadMessages) || state.threadMessages.length === 0) {
+        state.threadMessages = [
+          { id: 'msg-1', label: 'Message 1 · Initial Request', timestamp: nowStamp(), text: dom.requestInput.value.trim() }
+        ];
+      } else {
+        state.threadMessages[0].text = dom.requestInput.value.trim() || state.threadMessages[0].text;
+      }
+      state.mode = 'thread';
+      renderInputMode();
+    } else {
+      const firstText = (state.threadMessages && state.threadMessages[0] && state.threadMessages[0].text) || dom.requestInput.value;
+      dom.requestInput.value = firstText;
+      state.mode = 'single';
+      runFreshSingleAnalysis(firstText);
+    }
+  }
+
+  function reanalyzeCurrentMode() {
+    if (state.mode === 'thread') {
+      runThreadAnalysis();
+    } else {
+      runFreshSingleAnalysis(dom.requestInput.value);
+    }
+  }
+
+  function runFreshSingleAnalysis(text) {
+    const domainId = dom.domainSelect.value || 'general';
+    state = analyzeRequest(text, {
+      domainId,
+      customDomains
+    });
     activeHighlightId = null;
     dom.dirtyBanner.classList.add('hidden');
+    dom.syncBanner.classList.add('hidden');
     updateCharMeta();
     persistState();
     renderAll();
+  }
+
+  function runThreadAnalysis() {
+    const domainId = dom.domainSelect.value || 'general';
+    state = analyzeThread(state.threadMessages, {
+      domainId,
+      customDomains
+    });
+    activeHighlightId = null;
+    dom.dirtyBanner.classList.add('hidden');
+    dom.syncBanner.classList.add('hidden');
+    persistState();
+    renderAll();
+  }
+
+  function runSyncClientReply(replyText) {
+    const res = parseAndSyncClientReply(replyText, state, { customDomains });
+    if (res.error) {
+      showToast(res.error);
+      return;
+    }
+    state = res.state;
+    persistState();
+    renderAll();
+    dom.syncBanner.textContent = `${res.summary} (${res.details.join(' · ')})`;
+    dom.syncBanner.classList.remove('hidden');
+    showToast('Client reply synced into brief');
+  }
+
+  function checkUrlHashRoute() {
+    const hash = window.location.hash || '';
+    if (hash.startsWith('#respond=')) {
+      const decoded = decodeClarificationPayload(hash);
+      previewingClientView = false;
+      openClientResponseView(decoded.payload, decoded.error, false);
+    } else if (!previewingClientView) {
+      closeClientResponseView();
+    }
+  }
+
+  function openClientResponseView(payload, errorMsg, isLocalPreview) {
+    dom.mainWorkspace.classList.add('hidden');
+    dom.workspaceTopActions.classList.add('hidden');
+    dom.clientResponseView.classList.remove('hidden');
+    dom.clientReplyPreviewWrap.classList.add('hidden');
+    dom.clientQuestionsForm.innerHTML = '';
+
+    if (errorMsg || !payload) {
+      dom.clientViewTitle.textContent = 'Clarification Link Error';
+      dom.clientViewError.textContent = errorMsg || 'Invalid clarification link.';
+      dom.clientViewError.classList.remove('hidden');
+      dom.clientViewQuote.classList.add('hidden');
+      dom.btnClientGenerateCopy.classList.add('hidden');
+      dom.btnClientApplyDirect.classList.add('hidden');
+      return;
+    }
+
+    dom.clientViewError.classList.add('hidden');
+    dom.btnClientGenerateCopy.classList.remove('hidden');
+    dom.clientViewTitle.textContent = payload.title || 'Project Clarification';
+
+    if (payload.quote) {
+      dom.clientViewQuote.textContent = payload.quote;
+      dom.clientViewQuote.classList.remove('hidden');
+    } else {
+      dom.clientViewQuote.classList.add('hidden');
+    }
+
+    (payload.q || []).forEach((q, idx) => {
+      const card = document.createElement('div');
+      card.className = 'finding-item';
+
+      const top = document.createElement('div');
+      top.className = 'finding-item-top';
+      const meta = document.createElement('div');
+      meta.className = 'finding-meta';
+
+      const prio = document.createElement('span');
+      prio.className = `badge-priority priority-${q.p || 'P2'}`;
+      prio.textContent = `${q.p || 'P2'} · Question ${idx + 1}`;
+      meta.appendChild(prio);
+
+      if (q.s) {
+        const src = document.createElement('span');
+        src.className = 'cat-tag';
+        src.textContent = q.s;
+        meta.appendChild(src);
+      }
+      top.appendChild(meta);
+
+      const qLabel = document.createElement('label');
+      qLabel.style.display = 'block';
+      qLabel.style.fontWeight = '600';
+      qLabel.style.marginBottom = '6px';
+      qLabel.htmlFor = `client-ans-${idx}`;
+      qLabel.textContent = q.t;
+
+      const ta = document.createElement('textarea');
+      ta.id = `client-ans-${idx}`;
+      ta.className = 'field-textarea';
+      ta.rows = 2;
+      ta.dataset.qNum = String(idx + 1);
+      ta.placeholder = 'Type your answer here...';
+
+      card.appendChild(top);
+      card.appendChild(qLabel);
+      card.appendChild(ta);
+      dom.clientQuestionsForm.appendChild(card);
+    });
+
+    const collectReplyText = () => {
+      const areas = Array.from(dom.clientQuestionsForm.querySelectorAll('textarea[data-q-num]'));
+      const lines = ['Here are our answers to your clarification questions:', ''];
+      areas.forEach((el) => {
+        const val = (el.value || '').trim();
+        if (val) lines.push(`${el.dataset.qNum}. ${val}`);
+      });
+      return lines.length > 2 ? lines.join('\n') : '';
+    };
+
+    dom.btnClientGenerateCopy.onclick = async () => {
+      const reply = collectReplyText();
+      if (!reply) {
+        showToast('Please enter at least one answer first');
+        return;
+      }
+      dom.clientReplyPreview.value = reply;
+      dom.clientReplyPreviewWrap.classList.remove('hidden');
+      await copyAndToast(reply, 'Client reply generated & copied');
+    };
+
+    if (isLocalPreview || state) {
+      dom.btnClientApplyDirect.classList.remove('hidden');
+      dom.btnClientApplyDirect.onclick = () => {
+        const reply = collectReplyText();
+        if (!reply) {
+          showToast('Please enter at least one answer first');
+          return;
+        }
+        previewingClientView = false;
+        closeClientResponseView();
+        dom.clientReplyInput.value = reply;
+        runSyncClientReply(reply);
+      };
+    } else {
+      dom.btnClientApplyDirect.classList.add('hidden');
+    }
+  }
+
+  function closeClientResponseView() {
+    dom.clientResponseView.classList.add('hidden');
+    dom.mainWorkspace.classList.remove('hidden');
+    dom.workspaceTopActions.classList.remove('hidden');
   }
 
   function updateCharMeta() {
@@ -302,42 +804,261 @@
 
   function applySectionFilter() {
     dom.reviewSections.forEach((sec) => {
+      if (sec === dom.threadDiffSection) {
+        const showDiff = (activeFilter === 'all' || activeFilter === 'findings') && state.mode === 'thread' && (state.threadMessages || []).length > 1;
+        sec.classList.toggle('hidden', !showDiff);
+        return;
+      }
       const show = activeFilter === 'all' || sec.dataset.section === activeFilter;
       sec.classList.toggle('hidden', !show);
     });
   }
 
   function renderAll() {
+    dom.domainSelect.value = state.domainId || 'general';
+    renderInputMode();
     updateSampleChipActive();
     applySectionFilter();
     renderQuotedOriginal();
     renderStats();
+    renderThreadDiffs();
     renderFindings();
     renderDraftBrief();
     renderChecklist();
     renderQuestions();
+    if (!dom.agencyRulesPanel.classList.contains('hidden')) {
+      renderAgencyRules();
+    }
+  }
+
+  function renderInputMode() {
+    const isThread = state.mode === 'thread';
+    dom.modeSingleBtn.classList.toggle('active', !isThread);
+    dom.modeSingleBtn.setAttribute('aria-selected', String(!isThread));
+    dom.modeThreadBtn.classList.toggle('active', isThread);
+    dom.modeThreadBtn.setAttribute('aria-selected', String(isThread));
+    dom.singleInputWrap.classList.toggle('hidden', isThread);
+    dom.threadInputWrap.classList.toggle('hidden', !isThread);
+    dom.threadCountBadge.textContent = String(Math.max(1, (state.threadMessages || []).length));
+    if (isThread) renderThreadInputs();
+  }
+
+  function renderThreadInputs() {
+    dom.threadMessagesList.innerHTML = '';
+    (state.threadMessages || []).forEach((msg, idx) => {
+      const card = document.createElement('div');
+      card.className = 'thread-msg-card';
+
+      const head = document.createElement('div');
+      head.className = 'thread-msg-head';
+
+      const lbl = document.createElement('span');
+      lbl.className = 'thread-msg-label';
+      lbl.textContent = msg.label || `Message ${idx + 1}`;
+      head.appendChild(lbl);
+
+      const right = document.createElement('div');
+      right.className = 'item-actions';
+
+      const ts = document.createElement('input');
+      ts.type = 'text';
+      ts.className = 'thread-ts-input';
+      ts.value = msg.timestamp || nowStamp();
+      ts.setAttribute('aria-label', `Timestamp for message ${idx + 1}`);
+      ts.addEventListener('input', () => {
+        msg.timestamp = ts.value;
+        persistState();
+      });
+      right.appendChild(ts);
+
+      if (state.threadMessages.length > 1) {
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'icon-btn icon-btn-danger';
+        delBtn.textContent = 'Remove';
+        delBtn.addEventListener('click', () => {
+          state.threadMessages.splice(idx, 1);
+          renderThreadInputs();
+          dom.threadCountBadge.textContent = String(state.threadMessages.length);
+          persistState();
+        });
+        right.appendChild(delBtn);
+      }
+
+      head.appendChild(right);
+
+      const ta = document.createElement('textarea');
+      ta.className = 'thread-msg-text';
+      ta.placeholder = idx === 0 ? 'Initial client request...' : 'Paste follow-up reply from client...';
+      ta.value = msg.text || '';
+      ta.addEventListener('input', () => {
+        msg.text = ta.value;
+        persistState();
+      });
+
+      card.appendChild(head);
+      card.appendChild(ta);
+      dom.threadMessagesList.appendChild(card);
+    });
+  }
+
+  function renderThreadDiffs() {
+    const show = state.mode === 'thread' && (state.threadMessages || []).length > 1 && (activeFilter === 'all' || activeFilter === 'findings');
+    dom.threadDiffSection.classList.toggle('hidden', !show);
+    if (!show) return;
+
+    dom.threadDiffList.innerHTML = '';
+    const diffs = state.threadDiffs || [];
+    if (diffs.length === 0) {
+      dom.threadDiffList.innerHTML = '<div class="empty-state">No scope additions or contradictions detected across follow-up messages.</div>';
+      return;
+    }
+
+    diffs.forEach((d) => {
+      const card = document.createElement('div');
+      card.className = `finding-item diff-${d.type}`;
+
+      const top = document.createElement('div');
+      top.className = 'finding-item-top';
+
+      const meta = document.createElement('div');
+      meta.className = 'finding-meta';
+
+      const badge = document.createElement('span');
+      badge.className = `badge ${d.type === 'contradiction' ? 'badge-missing' : d.type === 'resolved' ? 'badge-confirmed' : 'badge-diff'}`;
+      badge.textContent = d.type;
+      meta.appendChild(badge);
+
+      const src = document.createElement('span');
+      src.className = 'src-tag';
+      src.textContent = `Msg #${d.messageIndex}${d.timestamp ? ` · ${d.timestamp}` : ''}`;
+      meta.appendChild(src);
+
+      top.appendChild(meta);
+
+      const title = document.createElement('div');
+      title.style.fontWeight = '700';
+      title.style.fontSize = '13px';
+      title.textContent = d.title;
+
+      const detail = document.createElement('div');
+      detail.style.fontSize = '12.5px';
+      detail.style.color = 'var(--ink-muted)';
+      detail.style.marginTop = '2px';
+      detail.textContent = d.detail;
+
+      card.appendChild(top);
+      card.appendChild(title);
+      card.appendChild(detail);
+      dom.threadDiffList.appendChild(card);
+    });
+  }
+
+  function renderAgencyRules() {
+    const key = dom.domainSelect.value || 'general';
+    const domainObj = customDomains[key];
+    dom.agencyDomainLabel.textContent = domainObj ? domainObj.label : 'General';
+    dom.agencyRulesList.innerHTML = '';
+
+    if (!domainObj || !Array.isArray(domainObj.rules)) return;
+
+    domainObj.rules.forEach((rule, idx) => {
+      const card = document.createElement('div');
+      card.className = 'rule-card';
+
+      const head = document.createElement('div');
+      head.className = 'rule-card-head';
+
+      const left = document.createElement('label');
+      left.className = 'toggle-inline';
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.checked = rule.enabled !== false;
+      cb.addEventListener('change', () => {
+        rule.enabled = cb.checked;
+        persistCustomDomains();
+        reanalyzeCurrentMode();
+      });
+      const cat = document.createElement('span');
+      cat.className = 'cat-tag';
+      cat.textContent = rule.category;
+      left.appendChild(cb);
+      left.appendChild(cat);
+
+      const right = document.createElement('div');
+      right.className = 'item-actions';
+
+      const riskSel = document.createElement('select');
+      riskSel.className = `priority-select risk-${rule.risk || 'Medium'}`;
+      ['High', 'Medium', 'Low'].forEach((lvl) => {
+        const opt = document.createElement('option');
+        opt.value = lvl;
+        opt.textContent = `${lvl} Risk`;
+        opt.selected = (rule.risk || 'Medium') === lvl;
+        riskSel.appendChild(opt);
+      });
+      riskSel.addEventListener('change', () => {
+        rule.risk = riskSel.value;
+        riskSel.className = `priority-select risk-${rule.risk}`;
+        persistCustomDomains();
+        reanalyzeCurrentMode();
+      });
+      right.appendChild(riskSel);
+
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'icon-btn icon-btn-danger';
+      delBtn.textContent = 'Delete';
+      delBtn.addEventListener('click', () => {
+        domainObj.rules.splice(idx, 1);
+        persistCustomDomains();
+        renderAgencyRules();
+        reanalyzeCurrentMode();
+      });
+      right.appendChild(delBtn);
+
+      head.appendChild(left);
+      head.appendChild(right);
+
+      const grid = document.createElement('div');
+      grid.className = 'rule-card-grid';
+
+      const titleIn = document.createElement('input');
+      titleIn.type = 'text';
+      titleIn.className = 'inline-edit';
+      titleIn.value = rule.title;
+      titleIn.title = 'Rule title';
+      titleIn.addEventListener('input', () => {
+        rule.title = titleIn.value;
+        persistCustomDomains();
+      });
+
+      const accIn = document.createElement('input');
+      accIn.type = 'text';
+      accIn.className = 'inline-edit';
+      accIn.value = rule.acceptanceCriterion || '';
+      accIn.placeholder = 'Tailored acceptance criterion...';
+      accIn.title = 'Tailored acceptance criterion';
+      accIn.addEventListener('input', () => {
+        rule.acceptanceCriterion = accIn.value;
+        persistCustomDomains();
+      });
+
+      grid.appendChild(titleIn);
+      grid.appendChild(accIn);
+
+      card.appendChild(head);
+      card.appendChild(grid);
+      dom.agencyRulesList.appendChild(card);
+    });
   }
 
   function refreshDerivedStats() {
-    const c = state.confirmed.length;
-    const u = state.unclear.length;
-    const m = state.missing.length;
     if (!state.originalText) {
-      state.readiness = { score: 0, label: 'Awaiting Request', tone: 'neutral' };
+      state.readiness = { score: 0, completeness: 0, riskLevel: 'Awaiting Request', label: 'Awaiting Request', tone: 'neutral', drivers: [] };
     } else {
-      const confScore = Math.min(c * 10, 60);
-      const penalty = u * 7 + m * 8;
-      const score = Math.max(8, Math.min(95, 35 + confScore - penalty + (c > 3 ? 20 : 0)));
-      let label = 'Needs Clarification First';
-      let tone = 'danger';
-      if (score >= 75) {
-        label = 'Mostly Clear — Minor Checks';
-        tone = 'success';
-      } else if (score >= 45) {
-        label = 'Partial Brief — Clarify Gaps';
-        tone = 'warning';
-      }
-      state.readiness = { score, label, tone };
+      const rules = getActiveDomainRules(state.domainId || 'general', customDomains);
+      state.readiness = computeCompletenessAndRisk(state.confirmed, state.unclear, state.missing, rules, state.threadDiffs);
     }
     renderStats();
   }
@@ -347,8 +1068,9 @@
     dom.countUnclear.textContent = String(state.unclear.length);
     dom.countMissing.textContent = String(state.missing.length);
     dom.readinessLabel.textContent = state.readiness.label;
-    dom.readinessFill.style.width = `${state.readiness.score}%`;
-    dom.readinessFill.className = `meter-fill tone-${state.readiness.tone}`;
+    dom.riskDrivers.textContent = (state.readiness.drivers || []).join(' · ');
+    dom.readinessFill.style.width = `${state.readiness.score || 0}%`;
+    dom.readinessFill.className = `meter-fill tone-${state.readiness.tone || 'neutral'}`;
   }
 
   function renderQuotedOriginal() {
@@ -376,8 +1098,6 @@
     });
 
     spans.sort((a, b) => a.start - b.start);
-
-    // Filter non-overlapping spans for clean HTML rendering
     const cleanSpans = [];
     let cursor = 0;
     spans.forEach((sp) => {
@@ -402,11 +1122,8 @@
     }
 
     dom.quotedOriginal.innerHTML = html;
-
     dom.quotedOriginal.querySelectorAll('.hl-span').forEach((el) => {
-      el.addEventListener('click', () => {
-        setHighlight(el.dataset.hlId);
-      });
+      el.addEventListener('click', () => setHighlight(el.dataset.hlId));
     });
   }
 
@@ -416,9 +1133,7 @@
     document.querySelectorAll('.finding-item').forEach((card) => {
       const match = card.dataset.itemId === activeHighlightId;
       card.classList.toggle('highlighted', match);
-      if (match) {
-        card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-      }
+      if (match) card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     });
   }
 
@@ -451,6 +1166,13 @@
       cat.textContent = item.category;
       meta.appendChild(cat);
 
+      if (item.messageLabel) {
+        const src = document.createElement('span');
+        src.className = 'src-tag';
+        src.textContent = `${item.messageLabel}${item.timestamp ? ` · ${item.timestamp}` : ''}`;
+        meta.appendChild(src);
+      }
+
       if (item.quote) {
         const quoteBtn = document.createElement('button');
         quoteBtn.type = 'button';
@@ -478,7 +1200,9 @@
           start: removed.start,
           end: removed.end,
           reason: `Moved from Confirmed — clarify "${removed.quote}" with client.`,
-          priority: 'P2'
+          priority: 'P2',
+          messageLabel: removed.messageLabel,
+          timestamp: removed.timestamp
         });
         refreshDerivedStats();
         persistState();
@@ -542,6 +1266,13 @@
       cat.textContent = item.category;
       meta.appendChild(cat);
 
+      if (item.messageLabel) {
+        const src = document.createElement('span');
+        src.className = 'src-tag';
+        src.textContent = `${item.messageLabel}${item.timestamp ? ` · ${item.timestamp}` : ''}`;
+        meta.appendChild(src);
+      }
+
       if (item.quote) {
         const quoteBtn = document.createElement('button');
         quoteBtn.type = 'button';
@@ -570,7 +1301,9 @@
           summary: `${removed.category}: ${removed.quote} — ${removed.reason}`,
           quote: removed.quote,
           start: removed.start,
-          end: removed.end
+          end: removed.end,
+          messageLabel: removed.messageLabel,
+          timestamp: removed.timestamp
         });
         refreshDerivedStats();
         persistState();
@@ -614,7 +1347,7 @@
   function renderMissingList() {
     dom.missingList.innerHTML = '';
     if (state.missing.length === 0) {
-      dom.missingList.innerHTML = '<div class="empty-state">No missing scoping decisions flagged.</div>';
+      dom.missingList.innerHTML = '<div class="empty-state">All domain risk checks and core decisions are confirmed.</div>';
       return;
     }
 
@@ -628,10 +1361,10 @@
       const meta = document.createElement('div');
       meta.className = 'finding-meta';
 
-      const prio = document.createElement('span');
-      prio.className = `badge-priority priority-${item.priority || 'P2'}`;
-      prio.textContent = item.priority || 'P2';
-      meta.appendChild(prio);
+      const riskBadge = document.createElement('span');
+      riskBadge.className = `badge-priority risk-${item.risk || 'Medium'}`;
+      riskBadge.textContent = `${item.risk || 'Medium'} Risk`;
+      meta.appendChild(riskBadge);
 
       const cat = document.createElement('span');
       cat.className = 'cat-tag';
@@ -676,9 +1409,53 @@
         persistState();
       });
 
+      // Inline Resolve bar (closes loose end between Missing -> Confirmed & Brief)
+      const resolveRow = document.createElement('div');
+      resolveRow.className = 'resolve-inline';
+
+      const resolveInput = document.createElement('input');
+      resolveInput.type = 'text';
+      resolveInput.className = 'resolve-input';
+      resolveInput.placeholder = `Confirmed answer for "${item.category}"...`;
+      resolveInput.setAttribute('aria-label', `Resolve ${item.title}`);
+
+      const resolveBtn = document.createElement('button');
+      resolveBtn.type = 'button';
+      resolveBtn.className = 'btn btn-secondary btn-sm';
+      resolveBtn.textContent = 'Resolve';
+      resolveBtn.addEventListener('click', () => {
+        const answer = resolveInput.value.trim();
+        if (!answer) {
+          showToast('Type the confirmed answer before resolving');
+          resolveInput.focus();
+          return;
+        }
+        const synced = parseAndSyncClientReply(`- ${answer}`, state, { customDomains });
+        if (synced.state) {
+          // Ensure this specific missing rule is removed even if wording was freeform
+          synced.state.missing = synced.state.missing.filter((m) => m.id !== item.id);
+          const rules = getActiveDomainRules(synced.state.domainId || 'general', customDomains);
+          synced.state.readiness = computeCompletenessAndRisk(
+            synced.state.confirmed,
+            synced.state.unclear,
+            synced.state.missing,
+            rules,
+            synced.state.threadDiffs
+          );
+          state = synced.state;
+          persistState();
+          renderAll();
+          showToast(`Resolved "${item.category}" into Confirmed`);
+        }
+      });
+
+      resolveRow.appendChild(resolveInput);
+      resolveRow.appendChild(resolveBtn);
+
       card.appendChild(top);
       card.appendChild(titleInput);
       card.appendChild(impactInput);
+      card.appendChild(resolveRow);
       dom.missingList.appendChild(card);
     });
   }
@@ -766,16 +1543,17 @@
 
     state.questions.forEach((q, index) => {
       const row = document.createElement('div');
-      row.className = `question-row${q.included === false ? ' excluded' : ''}`;
+      row.className = `question-row${q.resolved ? ' resolved' : q.included === false ? ' excluded' : ''}`;
 
       const cb = document.createElement('input');
       cb.type = 'checkbox';
-      cb.checked = q.included !== false;
-      cb.title = 'Include this question when copying client message';
-      cb.setAttribute('aria-label', 'Include question in copy');
+      cb.checked = q.included !== false && !q.resolved;
+      cb.title = 'Include this question when copying or sharing clarification link';
+      cb.setAttribute('aria-label', 'Include question');
       cb.addEventListener('change', () => {
         q.included = cb.checked;
-        row.classList.toggle('excluded', !q.included);
+        if (cb.checked) q.resolved = false;
+        row.className = `question-row${q.resolved ? ' resolved' : q.included === false ? ' excluded' : ''}`;
         persistState();
       });
 
@@ -810,10 +1588,12 @@
 
       const source = document.createElement('span');
       source.className = 'question-source';
-      source.textContent = q.sourceTag || '';
+      source.textContent = q.resolved
+        ? `Resolved: "${q.answerPreview || 'Synced from client reply'}"`
+        : (q.sourceTag || '');
 
       body.appendChild(qInput);
-      if (q.sourceTag) body.appendChild(source);
+      if (source.textContent) body.appendChild(source);
 
       const delBtn = document.createElement('button');
       delBtn.type = 'button';
@@ -833,6 +1613,12 @@
     });
   }
 
+  function nowStamp() {
+    const d = new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  }
+
   async function copyAndToast(text, message) {
     if (!text) {
       showToast('Nothing to copy yet');
@@ -848,7 +1634,7 @@
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => {
       dom.toast.classList.remove('show');
-    }, 2400);
+    }, 2600);
   }
 
   function escapeHtml(str) {

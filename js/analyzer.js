@@ -1,20 +1,14 @@
 /**
- * BriefReady — Deterministic Brief Analysis Engine
+ * BriefReady — Grounded Brief Analyzer, Thread Diff Engine,
+ * Domain Risk Scorer & Client Reply Auto-Sync Parser
  *
- * Separates a pasted project request into:
- *   1. Confirmed requirements (explicitly stated, with verbatim quote + offsets)
- *   2. Unclear wording (vague, subjective, or hedged phrases, with verbatim quote + offsets)
- *   3. Missing decisions (critical scoping dimensions absent or unresolved)
- *   4. Draft brief (built strictly from confirmed details; unresolved fields = "To be confirmed")
- *   5. Deliverables checklist (confirmed items + explicitly tagged pending confirmations)
- *   6. Prioritised client questions (P1 / P2 / P3)
- *
- * Runs 100% client-side with zero external API calls.
+ * Runs 100% client-side with zero external API dependencies.
  */
 (function (global) {
   'use strict';
 
   const TBD = 'To be confirmed';
+  const MAX_INPUT_CHARS = 25000;
 
   const HEDGE_OR_NEGATION_RE =
     /\b(maybe|perhaps|possibly|might|could also|not sure|unsure|uncertain|haven['’]?t finalized|have not finalized|haven['’]?t decided|not decided|no fixed|no specific|no concrete|don['’]?t have|do not have|without|if it['’]?s easy|if it is easy|if possible|or something|something similar|kind of|sort of|tbd|to be decided|not yet)\b/i;
@@ -78,7 +72,6 @@
     }
   ];
 
-  // Explicit negative/uncertainty statements that should be surfaced as Unclear
   const EXPLICIT_UNCERTAINTY_PATTERNS = [
     {
       re: /\b(?:not sure|unsure|haven['’]?t finalized|have not finalized|don['’]?t have|do not have|no fixed|no)\s+(?:about\s+)?(?:the\s+)?(photos|images|copy|text|content|budget|deadline|timeline|launch date|hosting|domain|design|branding|logo)\b(?:\s+yet)?/gi,
@@ -115,7 +108,7 @@
 
   const FEATURE_PATTERNS = [
     {
-      re: /\b(contact form|catering inquiry form|inquiry form|lead capture|demo form|booking system|session scheduling|appointment scheduling|scheduling|online ordering|checkout|stripe payments?|payments?|user login|authentication|login|signup|sign up|search|filtering|newsletter|analytics|seo metadata|seo|multilingual|dark mode|hubspot(?: lead capture)?|crm integration|notifications?|chat)\b/gi,
+      re: /\b(contact form|catering inquiry form|inquiry form|lead capture|demo form|booking system|session scheduling|appointment scheduling|scheduling|online ordering|checkout|stripe payments?|payments?|user login|customer login|authentication|login|signup|sign up|search|filtering|newsletter|analytics|seo metadata|seo|multilingual|dark mode|hubspot(?: lead capture)?|crm integration|notifications?|push notifications?|chat)\b/gi,
       category: 'Feature',
       dimension: 'features',
       format: (m) => `Feature: ${m[0].trim()}`
@@ -130,7 +123,7 @@
 
   const TIMELINE_PATTERNS = [
     {
-      re: /\b(?:by|before|target launch(?: is)?|launch(?:ing)?(?: on| by)?|deadline(?: is)?|due(?: on| by)?)\s+([A-Z][a-z]+\s+\d{1,2}(?:,\s*\d{4})?|\d{1,2}[\/\-]\d{1,2}(?:[\/\-]\d{2,4})?|Q[1-4](?:\s*\d{4})?|end of [a-z]+|next [a-z]+)\b/gi,
+      re: /\b(?:by|before|target launch(?: is)?|launch(?:ing)?(?: on| by)?|live by|deadline(?: is)?|due(?: on| by)?)\s+([A-Z][a-z]+\s+\d{1,2}(?:,\s*\d{4})?|\d{1,2}[\/\-]\d{1,2}(?:[\/\-]\d{2,4})?|Q[1-4](?:\s*\d{4})?|end of [a-z]+|next [a-z]+)\b/gi,
       category: 'Timeline',
       dimension: 'timeline',
       format: (m) => `Target date stated: ${m[0].trim()}`
@@ -145,7 +138,7 @@
 
   const BUDGET_PATTERNS = [
     {
-      re: /\b(?:fixed budget(?: of)?|budget(?: of| is| around| under| up to)?|cap(?:ped)? at|max(?:imum)?)\s*([\$£€₹]\s?\d[\d,]*(?:\.\d{1,2})?(?:\s?[kK])?|\d[\d,]*(?:\s?[kK])?\s?(?:USD|EUR|GBP|INR))\b/gi,
+      re: /\b(?:fixed budget(?: of)?|max budget(?: is| of)?|budget(?: range)?(?: of| is| around| under| up to)?|cap(?:ped)? at|max(?:imum)?)\s*([\$£€₹]\s?\d[\d,]*(?:\.\d{1,2})?(?:\s?[kK])?(?:\s*[-–]\s*[\$£€₹]?\s?\d[\d,]*(?:\s?[kK])?)?|\d[\d,]*(?:\s?[kK])?\s?(?:USD|EUR|GBP|INR))\b/gi,
       category: 'Budget',
       dimension: 'budget',
       format: (m) => `Stated budget: ${m[0].trim()}`
@@ -160,13 +153,13 @@
 
   const RESPONSIBILITY_PATTERNS = [
     {
-      re: /\b(?:we|client|our team|our manager)\s+(?:will\s+)?(?:provide|send(?: over)?|supply|handle|already have)\s+([^.!?\n,;]{3,55})/gi,
+      re: /\b(?:we|client|our team|our manager)\s+(?:will\s+)?(?:provide|send(?: over)?|supply|handle|already have)\s+([^.!?\n,;]{3,65})/gi,
       category: 'Responsibility',
       dimension: 'content',
       format: (m) => `Client responsibility/asset: ${m[0].trim()}`
     },
     {
-      re: /\b(?:you|freelancer|agency|developer|builder)\s+(?:will\s+)?(?:handle|manage|set up|setup|build|deliver)\s+([^.!?\n,;]{3,55})/gi,
+      re: /\b(?:you|freelancer|agency|developer|builder)\s+(?:will\s+)?(?:handle|manage|set up|setup|build|deliver)\s+([^.!?\n,;]{3,65})/gi,
       category: 'Responsibility',
       dimension: 'responsibilities',
       format: (m) => `Builder responsibility: ${m[0].trim()}`
@@ -178,16 +171,18 @@
       format: (m) => `Existing asset/reference: ${m[0].trim()}`
     },
     {
-      re: /\b(Webflow|WordPress|Shopify|Squarespace|Wix|React|Next\.js|Figma|HubSpot|Stripe|DNS cutover|clean handoff|GDPR|WCAG)\b/gi,
+      re: /\b(Webflow|WordPress|Shopify|WooCommerce|Squarespace|Wix|React Native|Flutter|React|Next\.js|Figma|HubSpot|Stripe|DNS cutover|clean handoff|GDPR|WCAG)\b/gi,
       category: 'Constraint',
       dimension: 'technical',
       format: (m) => `Tech / tool constraint: ${m[0].trim()}`
     }
   ];
 
-  /**
-   * Returns the clause surrounding `index` inside `text` to detect negation/hedging.
-   */
+  function safeText(raw) {
+    const str = String(raw || '').replace(/\r\n/g, '\n');
+    return str.length > MAX_INPUT_CHARS ? str.slice(0, MAX_INPUT_CHARS) : str;
+  }
+
   function getClausePrefix(text, index) {
     const windowStart = Math.max(0, index - 65);
     const slice = text.slice(windowStart, index);
@@ -218,20 +213,16 @@
   }
 
   /**
-   * Core analysis entry point.
-   * @param {string} rawText
+   * Extract confirmed & unclear items from a single text block with exact character offsets.
    */
-  function analyzeRequest(rawText) {
-    const text = (rawText || '').replace(/\r\n/g, '\n').trim();
-    if (!text) {
-      return emptyAnalysis('');
-    }
-
+  function extractFindingsFromText(rawText, meta) {
+    const text = safeText(rawText).trim();
     const confirmed = [];
     const unclear = [];
     const coveredDimensions = new Set();
 
-    // 1. Detect explicit uncertainty / negation statements first so their spans are reserved as Unclear
+    if (!text) return { text, confirmed, unclear, coveredDimensions };
+
     EXPLICIT_UNCERTAINTY_PATTERNS.forEach((pat) => {
       pat.re.lastIndex = 0;
       let match;
@@ -250,13 +241,13 @@
             reason: pat.reason,
             dimension: inferDimensionFromQuote(quote),
             priority: 'P1',
-            question: buildQuestionForUncertainty(quote)
+            question: buildQuestionForUncertainty(quote),
+            ...(meta || {})
           });
         }
       }
     });
 
-    // 2. Detect vague/subjective wording
     VAGUE_PATTERNS.forEach((pat) => {
       pat.re.lastIndex = 0;
       let match;
@@ -275,13 +266,13 @@
             reason: pat.reason,
             dimension: pat.dimension,
             priority: pat.priority,
-            question: pat.questionTemplate(quote)
+            question: pat.questionTemplate(quote),
+            ...(meta || {})
           });
         }
       }
     });
 
-    // 3. Extract explicit deliverables, features, timeline, budget, responsibilities
     const extractionGroups = [
       ...TIMELINE_PATTERNS,
       ...BUDGET_PATTERNS,
@@ -298,10 +289,8 @@
         const start = match.index;
         const end = start + match[0].length;
 
-        // Skip if already flagged inside an explicit uncertainty span
         if (overlaps(unclear, start, end)) continue;
 
-        // Guard: if preceded by hedging/negation ("maybe...", "not sure about..."), classify as Unclear instead of Confirmed
         if (isHedgedOrNegated(text, start, end)) {
           if (!overlaps(unclear, start, end)) {
             unclear.push({
@@ -314,7 +303,8 @@
               reason: 'Mentioned with hedging or negation — cannot be treated as a confirmed requirement.',
               dimension: pat.dimension,
               priority: 'P1',
-              question: `You mentioned "${quote}" tentatively — should this be included in scope, or deferred?`
+              question: `You mentioned "${quote}" tentatively — should this be included in scope, or deferred?`,
+              ...(meta || {})
             });
           }
           continue;
@@ -329,163 +319,406 @@
             summary: pat.format(match),
             quote,
             start,
-            end
+            end,
+            ...(meta || {})
           });
           coveredDimensions.add(pat.dimension);
         }
       }
     });
 
-    // Sort confirmed and unclear by order of appearance
     confirmed.sort((a, b) => a.start - b.start);
     unclear.sort((a, b) => a.start - b.start);
 
-    // 4. Identify missing critical decisions
-    const missing = detectMissingDecisions(text, confirmed, unclear, coveredDimensions);
+    return { text, confirmed, unclear, coveredDimensions };
+  }
 
-    // 5. Generate Draft Brief strictly from Confirmed items (unresolved = "To be confirmed")
-    const brief = buildDraftBrief(text, confirmed, unclear, missing);
+  /**
+   * Core single-message entry point (with optional domain & custom rules).
+   */
+  function analyzeRequest(rawText, options) {
+    const opts = options || {};
+    const text = safeText(rawText).trim();
+    const domainId = opts.domainId || 'general';
+    const domainRules = opts.domainRules || getActiveDomainRules(domainId, opts.customDomains);
 
-    // 6. Generate Deliverables Checklist
-    const checklist = buildChecklist(confirmed, missing);
+    if (!text) {
+      return emptyAnalysis('', domainId);
+    }
 
-    // 7. Generate short, prioritised Client Questions
-    const questions = buildQuestions(unclear, missing);
+    const extracted = extractFindingsFromText(text, {
+      messageIndex: 1,
+      messageLabel: 'Message 1',
+      timestamp: opts.timestamp || ''
+    });
 
-    // 8. Readiness summary
-    const readiness = computeReadiness(confirmed, unclear, missing);
+    return finalizeAnalysis({
+      originalText: text,
+      mode: 'single',
+      domainId,
+      domainRules,
+      threadMessages: [
+        {
+          id: 'msg-1',
+          label: 'Message 1 · Client Request',
+          timestamp: opts.timestamp || formatNowStamp(),
+          text
+        }
+      ],
+      threadDiffs: [],
+      confirmed: extracted.confirmed,
+      unclear: extracted.unclear
+    });
+  }
+
+  /**
+   * Improvement 1: Multi-Message Thread & Revision Diff Engine
+   */
+  function analyzeThread(messages, options) {
+    const opts = options || {};
+    const domainId = opts.domainId || 'general';
+    const domainRules = opts.domainRules || getActiveDomainRules(domainId, opts.customDomains);
+
+    const validMessages = (messages || [])
+      .map((m, i) => ({
+        id: m.id || `msg-${i + 1}`,
+        label: m.label || `Message ${i + 1}`,
+        timestamp: m.timestamp || formatNowStamp(),
+        text: safeText(m.text).trim()
+      }))
+      .filter((m) => m.text.length > 0);
+
+    if (validMessages.length === 0) {
+      return emptyAnalysis('', domainId);
+    }
+
+    const allConfirmed = [];
+    const allUnclear = [];
+    const threadDiffs = [];
+
+    // Track transcript offsets so highlights map onto combined transcript
+    let combinedParts = [];
+    let runningOffset = 0;
+
+    let priorBudgets = [];
+    let priorDeadlines = [];
+    let priorPlatforms = [];
+    let priorQuotes = new Set();
+    let priorMissingKeys = new Set();
+
+    validMessages.forEach((msg, idx) => {
+      const msgNum = idx + 1;
+      const header = `[${msg.label} · ${msg.timestamp}]\n`;
+      const bodyStartInCombined = runningOffset + header.length;
+
+      const res = extractFindingsFromText(msg.text, {
+        messageId: msg.id,
+        messageIndex: msgNum,
+        messageLabel: msg.label,
+        timestamp: msg.timestamp
+      });
+
+      // Remap start/end to combined transcript offsets for unified highlighting
+      res.confirmed.forEach((item) => {
+        item.localStart = item.start;
+        item.localEnd = item.end;
+        item.start = bodyStartInCombined + item.start;
+        item.end = bodyStartInCombined + item.end;
+        allConfirmed.push(item);
+      });
+
+      res.unclear.forEach((item) => {
+        item.localStart = item.start;
+        item.localEnd = item.end;
+        item.start = bodyStartInCombined + item.start;
+        item.end = bodyStartInCombined + item.end;
+        allUnclear.push(item);
+      });
+
+      // Build combined text slice
+      const block = header + msg.text;
+      combinedParts.push(block);
+      runningOffset += block.length + 2; // "\n\n" separator
+
+      // Compare Message k >= 2 against cumulative prior messages
+      const currentMissing = detectMissingDecisions(
+        combinedParts.join('\n\n'),
+        allConfirmed,
+        allUnclear,
+        domainId,
+        domainRules
+      );
+      const currentMissingKeys = new Set(currentMissing.map((m) => m.ruleId || m.category));
+
+      if (idx > 0) {
+        // 1) Resolved gaps
+        priorMissingKeys.forEach((key) => {
+          if (!currentMissingKeys.has(key)) {
+            threadDiffs.push({
+              id: makeId('diff', threadDiffs.length + 1),
+              type: 'resolved',
+              messageIndex: msgNum,
+              timestamp: msg.timestamp,
+              title: `Resolved earlier gap: ${key}`,
+              detail: `${msg.label} supplied information that was previously missing.`
+            });
+          }
+        });
+
+        // 2) New scope additions
+        const addedItems = res.confirmed.filter(
+          (c) => (c.category === 'Deliverable' || c.category === 'Feature') && !priorQuotes.has(c.quote.toLowerCase())
+        );
+        if (addedItems.length > 0) {
+          threadDiffs.push({
+            id: makeId('diff', threadDiffs.length + 1),
+            type: 'addition',
+            messageIndex: msgNum,
+            timestamp: msg.timestamp,
+            title: `Scope addition (+${addedItems.length} item${addedItems.length === 1 ? '' : 's'})`,
+            detail: `Added in ${msg.label}: ${addedItems.map((i) => `"${i.quote}"`).join(', ')}.`
+          });
+        }
+
+        // 3) Deadline contradiction check (earlier date or shorter duration)
+        const newDeadlines = res.confirmed.filter((c) => c.category === 'Timeline');
+        newDeadlines.forEach((dl) => {
+          const parsedNew = parseDeadlineSignal(dl.quote);
+          if (parsedNew !== null && priorDeadlines.length > 0) {
+            const prev = priorDeadlines[priorDeadlines.length - 1];
+            if (prev.value !== null && parsedNew < prev.value) {
+              threadDiffs.push({
+                id: makeId('diff', threadDiffs.length + 1),
+                type: 'contradiction',
+                messageIndex: msgNum,
+                timestamp: msg.timestamp,
+                title: 'Contradiction: Deadline moved earlier without scope reduction',
+                detail: `Prior timeline "${prev.quote}" shifted earlier to "${dl.quote}" in ${msg.label}. Confirm scope trim or rush fee.`
+              });
+            }
+          }
+        });
+
+        // 4) Budget contradiction check (lowered budget)
+        const newBudgets = res.confirmed.filter((c) => c.category === 'Budget');
+        newBudgets.forEach((bg) => {
+          const valNew = parseBudgetAmount(bg.quote);
+          if (valNew !== null && priorBudgets.length > 0) {
+            const prev = priorBudgets[priorBudgets.length - 1];
+            if (prev.value !== null && valNew < prev.value) {
+              threadDiffs.push({
+                id: makeId('diff', threadDiffs.length + 1),
+                type: 'contradiction',
+                messageIndex: msgNum,
+                timestamp: msg.timestamp,
+                title: 'Contradiction: Budget reduced while scope remains/grows',
+                detail: `Budget dropped from "${prev.quote}" to "${bg.quote}" in ${msg.label}. Confirm which features to cut.`
+              });
+            }
+          }
+        });
+
+        // 5) Tech/platform conflict check
+        const newPlatforms = extractPlatforms(msg.text);
+        newPlatforms.forEach((plat) => {
+          if (priorPlatforms.length > 0 && !priorPlatforms.includes(plat)) {
+            const conflicts = arePlatformsConflicting(priorPlatforms, plat);
+            if (conflicts) {
+              threadDiffs.push({
+                id: makeId('diff', threadDiffs.length + 1),
+                type: 'contradiction',
+                messageIndex: msgNum,
+                timestamp: msg.timestamp,
+                title: 'Contradiction: Platform / tech stack changed',
+                detail: `${msg.label} specifies "${plat}" which conflicts with prior "${priorPlatforms.join(', ')}".`
+              });
+            }
+          }
+        });
+
+        // 6) Scope expansion under previously fixed budget or deadline
+        if (addedItems.length > 0 && (priorBudgets.length > 0 || priorDeadlines.length > 0) &&
+            !threadDiffs.some((d) => d.messageIndex === msgNum && d.type === 'contradiction')) {
+          threadDiffs.push({
+            id: makeId('diff', threadDiffs.length + 1),
+            type: 'contradiction',
+            messageIndex: msgNum,
+            timestamp: msg.timestamp,
+            title: 'Scope Creep Risk: New features added against fixed timeline/budget',
+            detail: `${addedItems.map((i) => `"${i.quote}"`).join(', ')} added after constraints were set in earlier messages.`
+          });
+        }
+      }
+
+      // Update cumulative trackers
+      res.confirmed.forEach((c) => {
+        priorQuotes.add(c.quote.toLowerCase());
+        if (c.category === 'Budget') priorBudgets.push({ quote: c.quote, value: parseBudgetAmount(c.quote) });
+        if (c.category === 'Timeline') priorDeadlines.push({ quote: c.quote, value: parseDeadlineSignal(c.quote) });
+      });
+      extractPlatforms(msg.text).forEach((p) => {
+        if (!priorPlatforms.includes(p)) priorPlatforms.push(p);
+      });
+      priorMissingKeys = currentMissingKeys;
+    });
+
+    const combinedText = combinedParts.join('\n\n');
+    return finalizeAnalysis({
+      originalText: combinedText,
+      mode: 'thread',
+      domainId,
+      domainRules,
+      threadMessages: validMessages,
+      threadDiffs,
+      confirmed: allConfirmed,
+      unclear: allUnclear
+    });
+  }
+
+  function finalizeAnalysis(ctx) {
+    const missing = detectMissingDecisions(
+      ctx.originalText,
+      ctx.confirmed,
+      ctx.unclear,
+      ctx.domainId,
+      ctx.domainRules
+    );
+    const brief = buildDraftBrief(ctx.originalText, ctx.confirmed, ctx.unclear, missing, ctx.domainRules);
+    const checklist = buildChecklist(ctx.confirmed, missing, ctx.domainRules);
+    const questions = buildQuestions(ctx.unclear, missing);
+    const readiness = computeCompletenessAndRisk(ctx.confirmed, ctx.unclear, missing, ctx.domainRules, ctx.threadDiffs);
 
     return {
-      originalText: text,
-      confirmed,
-      unclear,
+      originalText: ctx.originalText,
+      mode: ctx.mode,
+      domainId: ctx.domainId,
+      threadMessages: ctx.threadMessages,
+      threadDiffs: ctx.threadDiffs || [],
+      confirmed: ctx.confirmed,
+      unclear: ctx.unclear,
       missing,
       brief,
       checklist,
       questions,
-      readiness
+      readiness,
+      syncLog: []
     };
   }
 
-  function inferDimensionFromQuote(quote) {
-    const q = quote.toLowerCase();
-    if (/photo|image|copy|text|content|logo|brand/.test(q)) return 'content';
-    if (/budget/.test(q)) return 'budget';
-    if (/deadline|timeline|launch/.test(q)) return 'timeline';
-    if (/hosting|domain/.test(q)) return 'technical';
-    return 'scope';
+  /**
+   * Improvement 3: Domain-aware Missing Decisions & High-Risk Dependency Detector
+   */
+  function getActiveDomainRules(domainId, customDomains) {
+    const Domains = global.BriefReady && global.BriefReady.Domains;
+    if (!Domains) return [];
+    const store = customDomains || Domains.cloneDefaultDomains();
+    const generalRules = (store.general && store.general.rules) ? store.general.rules : [];
+    if (!domainId || domainId === 'general' || !store[domainId]) {
+      return generalRules.filter((r) => r.enabled !== false);
+    }
+    const domainSpecific = (store[domainId].rules || []).filter((r) => r.enabled !== false);
+    // Combine general core rules (excluding scope duplicate if domain has pages/screens) with domain-specific rules
+    const hasScopeInDomain = domainSpecific.some((r) => /page|screen|fidelity|role/i.test(r.title));
+    const filteredGeneral = generalRules.filter((r) => {
+      if (r.enabled === false) return false;
+      if (hasScopeInDomain && r.id === 'gen-scope') return false;
+      return true;
+    });
+    return [...domainSpecific, ...filteredGeneral];
   }
 
-  function buildQuestionForUncertainty(quote) {
-    const q = quote.toLowerCase();
-    if (/photo|image|copy|text|content/.test(q)) {
-      return `You noted "${quote}" — will you supply these assets before build starts, or should we include content/photography in scope?`;
-    }
-    if (/budget/.test(q)) {
-      return `You mentioned "${quote}" — do you have an approximate budget range so we can propose the right scope?`;
-    }
-    if (/deadline|timeline|launch/.test(q)) {
-      return `You noted "${quote}" — what target launch window or key milestone date would you like us to plan around?`;
-    }
-    return `You mentioned "${quote}" — should we treat this as a required deliverable for launch or keep it out of Phase 1?`;
-  }
-
-  function detectMissingDecisions(text, confirmed, unclear, coveredDimensions) {
+  function detectMissingDecisions(text, confirmed, unclear, domainId, domainRules) {
     const missing = [];
-    const hasPages = confirmed.some((c) => c.dimension === 'pages');
-    const hasFeatures = confirmed.some((c) => c.dimension === 'features');
-    const hasTimeline = confirmed.some((c) => c.dimension === 'timeline');
-    const hasBudget = confirmed.some((c) => c.dimension === 'budget');
-    const hasContentOwner = confirmed.some((c) => c.dimension === 'content');
-    const hasTechnical = confirmed.some((c) => c.dimension === 'technical');
-    const hasBuilderResp = confirmed.some((c) => c.dimension === 'responsibilities');
-    const hasDoD = /\b(definition of done|acceptance criteria|sign[- ]?off|approval|launch checklist|qa|testing)\b/i.test(text);
+    const rules = Array.isArray(domainRules) ? domainRules : getActiveDomainRules(domainId);
 
-    if (!hasPages) {
-      missing.push({
-        id: makeId('miss', missing.length + 1),
-        status: 'Missing',
-        category: 'Pages & Scope',
-        title: 'Exact page / screen count and structure',
-        impact: 'Without a defined page or screen list, scope can expand indefinitely during build.',
-        priority: 'P1',
-        question: 'How many pages or screens are needed, and what is the purpose of each one?'
-      });
-    }
+    rules.forEach((rule) => {
+      if (rule.enabled === false) return;
+      let satisfied = false;
+      if (rule.detectRe) {
+        try {
+          const re = new RegExp(rule.detectRe, 'i');
+          const match = re.exec(text);
+          if (match) {
+            // Check it isn't negated/hedged
+            if (!isHedgedOrNegated(text, match.index, match.index + match[0].length)) {
+              satisfied = true;
+            }
+          }
+        } catch (_) {
+          // Ignore invalid user regex safely
+        }
+      }
+      // Also check manually added/synced confirmed items matching category
+      if (!satisfied && confirmed.some((c) => c.resolvedRuleId === rule.id || (c.dimension && inferDimensionFromMissing(rule.category) === c.dimension && c.dimension !== 'scope'))) {
+        satisfied = true;
+      }
 
-    if (!hasFeatures) {
-      missing.push({
-        id: makeId('miss', missing.length + 1),
-        status: 'Missing',
-        category: 'Functionality',
-        title: 'Core features & user actions',
-        impact: 'The request does not state what visitors/users must be able to do (forms, bookings, payments, CMS, etc.).',
-        priority: 'P1',
-        question: 'What specific features or user actions must work at launch (e.g., contact form, booking, payments, CMS)?'
-      });
-    }
+      if (!satisfied) {
+        missing.push({
+          id: makeId('miss', missing.length + 1),
+          ruleId: rule.id,
+          status: 'Missing',
+          category: rule.category || 'Scope',
+          risk: rule.risk || 'Medium',
+          title: rule.title,
+          impact: rule.impact,
+          priority: rule.risk === 'High' ? 'P1' : rule.risk === 'Low' ? 'P3' : 'P2',
+          question: rule.question,
+          acceptanceCriterion: rule.acceptanceCriterion || ''
+        });
+      }
+    });
 
-    if (!hasTimeline) {
-      missing.push({
-        id: makeId('miss', missing.length + 1),
-        status: 'Missing',
-        category: 'Timeline',
-        title: 'Target launch date & review milestones',
-        impact: 'No firm deadline or feedback turnaround window is established.',
-        priority: 'P1',
-        question: 'What is your target launch date, and are there fixed milestones or external events driving it?'
-      });
-    }
-
-    if (!hasContentOwner) {
-      missing.push({
-        id: makeId('miss', missing.length + 1),
-        status: 'Missing',
-        category: 'Responsibilities',
-        title: 'Content, copy & media ownership',
-        impact: 'Projects frequently stall when it is unclear who writes copy, supplies photos, or provides branding.',
-        priority: 'P2',
-        question: 'Who will provide the final written copy, images, and brand assets, and when will they be ready?'
-      });
-    }
-
-    if (!hasBudget) {
-      missing.push({
-        id: makeId('miss', missing.length + 1),
-        status: 'Missing',
-        category: 'Budget',
-        title: 'Budget range or commercial terms',
-        impact: 'No budget boundary is stated to align effort, custom design vs. template, and revision rounds.',
-        priority: 'P2',
-        question: 'What budget range or pricing structure (fixed vs. hourly) are you targeting for this work?'
-      });
-    }
-
-    if (!hasTechnical) {
-      missing.push({
-        id: makeId('miss', missing.length + 1),
-        status: 'Missing',
-        category: 'Technical & Hosting',
-        title: 'Platform, hosting, domain & device constraints',
-        impact: 'Preferred CMS/tech stack, hosting access, and browser/device targets are unspecified.',
-        priority: 'P2',
-        question: 'Do you have a preferred platform/CMS, existing domain/hosting, or specific device/accessibility requirements?'
-      });
-    }
-
-    if (!hasDoD || !hasBuilderResp) {
-      missing.push({
-        id: makeId('miss', missing.length + 1),
-        status: 'Missing',
-        category: 'Definition of Done',
-        title: 'Acceptance criteria, revisions & sign-off owner',
-        impact: 'Launch readiness, revision limits, and final approval ownership are not defined.',
-        priority: 'P3',
-        question: 'What defines "done" for launch (revisions included, testing, training/handoff), and who gives final sign-off?'
-      });
-    }
-
+    // Sort High risk first
+    missing.sort((a, b) => riskWeight(b.risk) - riskWeight(a.risk));
     return missing;
+  }
+
+  function riskWeight(risk) {
+    if (risk === 'High') return 3;
+    if (risk === 'Medium') return 2;
+    return 1;
+  }
+
+  function computeCompletenessAndRisk(confirmed, unclear, missing, domainRules, threadDiffs) {
+    const enabledRules = (domainRules || []).filter((r) => r.enabled !== false);
+    const totalWeight = enabledRules.reduce((acc, r) => acc + riskWeight(r.risk), 0) || 1;
+    const missingWeight = missing.reduce((acc, m) => acc + riskWeight(m.risk), 0);
+    const satisfiedWeight = Math.max(0, totalWeight - missingWeight);
+
+    const basePct = Math.round((satisfiedWeight / totalWeight) * 100);
+    const penalty = Math.min(25, unclear.length * 4);
+    const completeness = confirmed.length === 0 && missing.length === 0
+      ? 0
+      : Math.max(5, Math.min(100, basePct - Math.floor(penalty / 2)));
+
+    const highMissing = missing.filter((m) => m.risk === 'High').length;
+    const contradictions = (threadDiffs || []).filter((d) => d.type === 'contradiction').length;
+
+    let riskLevel = 'Low Risk';
+    let tone = 'success';
+    if (contradictions > 0 || highMissing >= 2 || completeness < 45) {
+      riskLevel = 'High Risk';
+      tone = 'danger';
+    } else if (highMissing === 1 || unclear.length >= 2 || completeness < 75) {
+      riskLevel = 'Moderate Risk';
+      tone = 'warning';
+    }
+
+    const drivers = [];
+    if (contradictions > 0) drivers.push(`${contradictions} thread contradiction${contradictions === 1 ? '' : 's'}`);
+    if (highMissing > 0) drivers.push(`${highMissing} high-risk gap${highMissing === 1 ? '' : 's'}`);
+    if (unclear.length > 0) drivers.push(`${unclear.length} unclear phrase${unclear.length === 1 ? '' : 's'}`);
+    if (drivers.length === 0 && confirmed.length > 0) drivers.push('Core dependencies grounded');
+
+    return {
+      score: completeness,
+      completeness,
+      riskLevel,
+      label: `${completeness}% Complete · ${riskLevel}`,
+      tone,
+      drivers
+    };
   }
 
   function joinConfirmed(items, predicate, emptyFallback) {
@@ -493,14 +726,8 @@
     return matches.length > 0 ? matches.join('\n') : emptyFallback;
   }
 
-  function buildDraftBrief(originalText, confirmed, unclear, missing) {
+  function buildDraftBrief(originalText, confirmed, unclear, missing, domainRules) {
     const deliverables = confirmed.filter((c) => c.category === 'Deliverable');
-    const features = confirmed.filter((c) => c.category === 'Feature');
-    const timeline = confirmed.filter((c) => c.category === 'Timeline');
-    const budget = confirmed.filter((c) => c.category === 'Budget');
-    const constraints = confirmed.filter((c) => c.category === 'Constraint');
-    const responsibilities = confirmed.filter((c) => c.category === 'Responsibility');
-
     const titleDeliverable = deliverables.length > 0 ? deliverables[0].quote : 'Project Brief';
     const projectTitle = `${capitalize(titleDeliverable)} — Draft Scope Brief`;
 
@@ -512,8 +739,26 @@
     }
     if (unclear.length > 0 || missing.length > 0) {
       summaryParts.push(
-        `${unclear.length} unclear phrase(s) and ${missing.length} missing decision(s) must be confirmed with the client before committing to scope or pricing.`
+        `${unclear.length} unclear phrase(s) and ${missing.length} missing decision(s) must be confirmed before committing to scope or pricing.`
       );
+    }
+
+    // Tailored acceptance criteria from satisfied or active domain rules
+    const missingRuleIds = new Set(missing.map((m) => m.ruleId));
+    const tailoredCriteria = (domainRules || [])
+      .filter((r) => r.enabled !== false && r.acceptanceCriterion)
+      .map((r) => {
+        const pending = missingRuleIds.has(r.id);
+        return `• ${r.acceptanceCriterion}${pending ? ` [${TBD}]` : ''}`;
+      });
+
+    let dodValue;
+    if (/\b(definition of done|acceptance criteria|sign[- ]?off|clean handoff)\b/i.test(originalText)) {
+      dodValue = `Mentioned in request — confirm final sign-off owner.\n${tailoredCriteria.join('\n')}`;
+    } else if (tailoredCriteria.length > 0) {
+      dodValue = `${TBD} — baseline acceptance criteria pending confirmation:\n${tailoredCriteria.join('\n')}`;
+    } else {
+      dodValue = `${TBD} — acceptance criteria, revision count, and sign-off owner not stated.`;
     }
 
     return {
@@ -549,9 +794,7 @@
         (c) => c.category === 'Constraint',
         `${TBD} — platform, hosting, and design constraints not stated.`
       ),
-      definitionOfDone: /\b(definition of done|acceptance criteria|sign[- ]?off|clean handoff)\b/i.test(originalText)
-        ? 'Mentioned in request — confirm exact launch sign-off checklist.'
-        : `${TBD} — acceptance criteria, revision count, and sign-off owner not stated.`
+      definitionOfDone: dodValue
     };
   }
 
@@ -579,9 +822,11 @@
     }
 
     missing.forEach((m) => {
+      const riskPrefix = m.risk === 'High' ? '[High Risk] ' : '';
       items.push({
         id: makeId('chk', items.length + 1),
-        text: `Confirm ${m.title.toLowerCase()} — ${TBD}`,
+        ruleId: m.ruleId,
+        text: `${riskPrefix}Confirm ${m.title.toLowerCase()} — ${TBD}`,
         status: TBD,
         checked: false
       });
@@ -595,36 +840,39 @@
     const seenDimensions = new Set();
     const seenPrompts = new Set();
 
-    // Prioritize P1 unclear items first (they tie directly to client's exact words)
     const sortedUnclear = [...unclear].sort((a, b) => priorityRank(a.priority) - priorityRank(b.priority));
     sortedUnclear.forEach((u) => {
-      const normalized = u.question.toLowerCase();
-      if (!seenPrompts.has(normalized)) {
+      const normalized = (u.question || '').toLowerCase();
+      if (normalized && !seenPrompts.has(normalized)) {
         seenPrompts.add(normalized);
         if (u.dimension) seenDimensions.add(u.dimension);
         candidates.push({
           id: makeId('q', candidates.length + 1),
           priority: u.priority || 'P2',
+          dimension: u.dimension || 'scope',
           text: u.question,
           sourceTag: `Unclear phrase: "${u.quote}"`,
-          included: true
+          included: true,
+          resolved: false
         });
       }
     });
 
-    // Add missing decisions that aren't already fully covered by an unclear question on the same dimension
     const sortedMissing = [...missing].sort((a, b) => priorityRank(a.priority) - priorityRank(b.priority));
     sortedMissing.forEach((m) => {
       const dim = inferDimensionFromMissing(m.category);
       const alreadyAskedForDim = dim && seenDimensions.has(dim) && (dim === 'timeline' || dim === 'budget');
-      if (!alreadyAskedForDim && !seenPrompts.has(m.question.toLowerCase())) {
+      if (!alreadyAskedForDim && m.question && !seenPrompts.has(m.question.toLowerCase())) {
         seenPrompts.add(m.question.toLowerCase());
         candidates.push({
           id: makeId('q', candidates.length + 1),
           priority: m.priority || 'P2',
+          dimension: dim,
+          ruleId: m.ruleId,
           text: m.question,
-          sourceTag: `Missing: ${m.category}`,
-          included: true
+          sourceTag: `Missing (${m.risk || 'Medium'} Risk): ${m.category}`,
+          included: true,
+          resolved: false
         });
       }
     });
@@ -633,14 +881,389 @@
     return candidates.slice(0, 8);
   }
 
+  /**
+   * Improvement 2A: Shareable Client Clarification URL Payload Encoder/Decoder
+   */
+  function encodeClarificationPayload(state) {
+    const activeQuestions = (state.questions || [])
+      .filter((q) => q.included !== false && !q.resolved && (q.text || '').trim())
+      .map((q, idx) => ({
+        i: idx + 1,
+        id: q.id,
+        p: q.priority || 'P2',
+        d: q.dimension || 'scope',
+        r: q.ruleId || '',
+        t: q.text.trim(),
+        s: q.sourceTag || ''
+      }));
+
+    const payload = {
+      v: 1,
+      title: (state.brief && state.brief.projectTitle) || 'Project Brief Clarification',
+      quote: (state.originalText || '').slice(0, 1200),
+      q: activeQuestions
+    };
+
+    const json = JSON.stringify(payload);
+    const bytes = new TextEncoder().encode(json);
+    let bin = '';
+    bytes.forEach((b) => {
+      bin += String.fromCharCode(b);
+    });
+    return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+
+  function decodeClarificationPayload(hashOrToken) {
+    try {
+      let token = String(hashOrToken || '').trim();
+      if (token.startsWith('#respond=')) token = token.slice('#respond='.length);
+      if (token.startsWith('respond=')) token = token.slice('respond='.length);
+      if (!token) return { error: 'Empty clarification link token.' };
+
+      const b64 = token.replace(/-/g, '+').replace(/_/g, '/');
+      const pad = b64.length % 4 === 0 ? '' : '='.repeat(4 - (b64.length % 4));
+      const bin = atob(b64 + pad);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i += 1) {
+        bytes[i] = bin.charCodeAt(i);
+      }
+      const json = new TextDecoder().decode(bytes);
+      const parsed = JSON.parse(json);
+      if (!parsed || !Array.isArray(parsed.q)) {
+        return { error: 'Clarification link data is incomplete or invalid.' };
+      }
+      return { payload: parsed };
+    } catch (_) {
+      return { error: 'Could not read clarification link — the URL may have been truncated.' };
+    }
+  }
+
+  /**
+   * Improvement 2B: Auto-Sync Client Reply Parser
+   * Parses structured or natural client replies and automatically promotes
+   * matching Missing/Unclear items into Confirmed requirements + updates Draft Brief & Checklist.
+   */
+  function parseAndSyncClientReply(replyText, currentState, options) {
+    const opts = options || {};
+    const text = safeText(replyText).trim();
+    if (!text) {
+      return { error: 'Please paste a client reply before syncing.' };
+    }
+
+    const next = JSON.parse(JSON.stringify(currentState));
+    const lines = splitReplyEntries(text);
+    if (lines.length === 0) {
+      return { error: 'No usable answer lines found in the client reply.' };
+    }
+
+    const activeQuestions = (next.questions || []).filter((q) => q.included !== false);
+    let addedConfirmed = 0;
+    let resolvedMissing = 0;
+    let resolvedUnclear = 0;
+    const syncDetails = [];
+
+    lines.forEach((entry) => {
+      const answerBody = entry.body.trim();
+      if (!answerBody) return;
+
+      // Match to numbered question if provided (1-based)
+      let matchedQuestion = null;
+      if (entry.num !== null && entry.num >= 1 && entry.num <= activeQuestions.length) {
+        matchedQuestion = activeQuestions[entry.num - 1];
+      }
+
+      // Also run extraction on the answer itself
+      const answerExtraction = extractFindingsFromText(answerBody, {
+        messageLabel: 'Client Reply',
+        timestamp: formatNowStamp()
+      });
+
+      const isExplicitExclusion = /\b(no |none|not needed|out of scope|skip|omit|defer|don['’]?t need|without)\b/i.test(answerBody);
+      const detectedAnswerDim = inferAnswerDimension(answerBody, answerExtraction, true);
+      const inferredDim = detectedAnswerDim || (matchedQuestion ? matchedQuestion.dimension : 'features');
+      if (matchedQuestion && detectedAnswerDim && matchedQuestion.dimension !== detectedAnswerDim) {
+        const betterQ = activeQuestions.find((q) => !q.resolved && q.dimension === detectedAnswerDim);
+        if (betterQ) matchedQuestion = betterQ;
+      }
+      const category = mapDimensionToCategory(inferredDim);
+
+      const confId = makeId('conf-sync', next.confirmed.length + 1);
+      const summaryLabel = isExplicitExclusion
+        ? `Confirmed exclusion: ${answerBody}`
+        : `Confirmed via client reply (${category}): ${answerBody}`;
+
+      // Avoid duplicate confirmed entries if user clicks Sync twice with same reply
+      const alreadySynced = next.confirmed.some((c) => c.quote.toLowerCase() === answerBody.toLowerCase());
+      if (!alreadySynced) {
+        next.confirmed.push({
+          id: confId,
+          status: 'Confirmed',
+          category,
+          dimension: inferredDim,
+          resolvedRuleId: matchedQuestion && matchedQuestion.ruleId ? matchedQuestion.ruleId : '',
+          summary: summaryLabel,
+          quote: answerBody,
+          start: -1,
+          end: -1,
+          messageLabel: 'Client Reply',
+          timestamp: formatNowStamp()
+        });
+        addedConfirmed += 1;
+      }
+
+      // Resolve matching Unclear items
+      for (let i = next.unclear.length - 1; i >= 0; i -= 1) {
+        const u = next.unclear[i];
+        const quoteMatch = matchedQuestion && matchedQuestion.sourceTag && matchedQuestion.sourceTag.includes(`"${u.quote}"`);
+        const dimMatch = u.dimension && u.dimension === inferredDim;
+        if (quoteMatch || dimMatch) {
+          next.unclear.splice(i, 1);
+          resolvedUnclear += 1;
+        }
+      }
+
+      // Resolve matching Missing items
+      for (let i = next.missing.length - 1; i >= 0; i -= 1) {
+        const m = next.missing[i];
+        const ruleMatch = matchedQuestion && matchedQuestion.ruleId && m.ruleId === matchedQuestion.ruleId;
+        const dimMatch = inferDimensionFromMissing(m.category) === inferredDim;
+        if (ruleMatch || dimMatch) {
+          next.missing.splice(i, 1);
+          resolvedMissing += 1;
+        }
+      }
+
+      // Mark question resolved
+      if (matchedQuestion) {
+        matchedQuestion.resolved = true;
+        matchedQuestion.included = false;
+        matchedQuestion.answerPreview = answerBody;
+      } else {
+        (next.questions || []).forEach((q) => {
+          if (!q.resolved && q.dimension === inferredDim) {
+            q.resolved = true;
+            q.included = false;
+            q.answerPreview = answerBody;
+          }
+        });
+      }
+
+      // Update Draft Brief fields directly (replace "To be confirmed")
+      applyAnswerToBrief(next.brief, inferredDim, answerBody, isExplicitExclusion);
+
+      // Update Checklist items
+      updateChecklistFromAnswer(next.checklist, inferredDim, matchedQuestion && matchedQuestion.ruleId, answerBody, category);
+
+      syncDetails.push(`${category}: "${answerBody.slice(0, 72)}${answerBody.length > 72 ? '…' : ''}"`);
+    });
+
+    // Recompute readiness score
+    const domainRules = opts.domainRules || getActiveDomainRules(next.domainId || 'general', opts.customDomains);
+    next.readiness = computeCompletenessAndRisk(next.confirmed, next.unclear, next.missing, domainRules, next.threadDiffs);
+    next.syncLog = next.syncLog || [];
+    next.syncLog.unshift({
+      timestamp: formatNowStamp(),
+      addedConfirmed,
+      resolvedMissing,
+      resolvedUnclear,
+      summary: `Synced ${lines.length} answer(s): +${addedConfirmed} Confirmed, ${resolvedMissing} Missing resolved, ${resolvedUnclear} Unclear resolved.`
+    });
+
+    return {
+      state: next,
+      summary: next.syncLog[0].summary,
+      details: syncDetails
+    };
+  }
+
+  function splitReplyEntries(text) {
+    const rawLines = text.split('\n').map((l) => l.trim()).filter(Boolean);
+    const entries = [];
+    rawLines.forEach((line) => {
+      // Skip common greeting/intro lines
+      if (/^(hi|hello|hey|thanks|thank you|here are)/i.test(line) && line.length < 70 && !/^\d+[\.\):]/.test(line)) {
+        return;
+      }
+      const numMatch = line.match(/^(?:\[?Q?(\d+)\]?[\.\):\-]\s*)(.+)$/i);
+      if (numMatch) {
+        entries.push({ num: parseInt(numMatch[1], 10), body: numMatch[2].trim() });
+      } else if (/^[-*•]\s+/.test(line)) {
+        entries.push({ num: null, body: line.replace(/^[-*•]\s+/, '').trim() });
+      } else {
+        entries.push({ num: null, body: line });
+      }
+    });
+    return entries;
+  }
+
+  function inferAnswerDimension(answerText, extraction, strictOnly) {
+    if (extraction && extraction.confirmed && extraction.confirmed.length > 0) {
+      return extraction.confirmed[0].dimension || 'scope';
+    }
+    const lower = answerText.toLowerCase();
+    if (/\$|£|€|₹|budget|usd|eur|gbp|inr|\bfixed\b|\bhourly\b/.test(lower)) return 'budget';
+    if (/launch|deadline|week|month|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|\d{1,2}\/\d{1,2}/.test(lower)) return 'timeline';
+    if (/copy|photo|image|logo|brand|content|manager will|we will provide/.test(lower)) return 'content';
+    if (/page|screen|home|about|menu|contact|wireframe|figma/.test(lower)) return 'pages';
+    if (/webflow|wordpress|shopify|stripe|hosting|domain|ios|android|api|cms/.test(lower)) return 'technical';
+    if (/sign-?off|revision|approval|testing|qa/.test(lower)) return 'dod';
+    return strictOnly ? null : 'features';
+  }
+
+  function mapDimensionToCategory(dim) {
+    switch (dim) {
+      case 'pages':
+      case 'artifact':
+      case 'scope':
+        return 'Deliverable';
+      case 'timeline':
+        return 'Timeline';
+      case 'budget':
+        return 'Budget';
+      case 'content':
+      case 'assets':
+      case 'responsibilities':
+        return 'Responsibility';
+      case 'technical':
+        return 'Constraint';
+      default:
+        return 'Feature';
+    }
+  }
+
+  function applyAnswerToBrief(brief, dim, answerBody) {
+    if (!brief) return;
+    const fieldMap = {
+      pages: 'deliverablesAndPages',
+      artifact: 'deliverablesAndPages',
+      scope: 'deliverablesAndPages',
+      features: 'confirmedFeatures',
+      timeline: 'timelineAndMilestones',
+      budget: 'budgetAndCommercials',
+      content: 'responsibilitiesAndAssets',
+      assets: 'responsibilitiesAndAssets',
+      responsibilities: 'responsibilitiesAndAssets',
+      technical: 'technicalConstraints',
+      design: 'technicalConstraints',
+      dod: 'definitionOfDone'
+    };
+    const key = fieldMap[dim] || 'confirmedFeatures';
+    const current = (brief[key] || '').trim();
+    const line = `Confirmed (client reply): ${answerBody}`;
+    if (!current || current.startsWith(TBD)) {
+      brief[key] = line;
+    } else if (!current.includes(answerBody)) {
+      brief[key] = `${current}\n${line}`;
+    }
+  }
+
+  function updateChecklistFromAnswer(checklist, dim, ruleId, answerBody, category) {
+    if (!Array.isArray(checklist)) return;
+    let updatedExisting = false;
+    checklist.forEach((item) => {
+      if (item.status !== 'Confirmed' && ((ruleId && item.ruleId === ruleId) || matchesChecklistDim(item.text, dim))) {
+        item.status = 'Confirmed';
+        item.text = `${answerBody} (confirmed via client reply)`;
+        updatedExisting = true;
+      }
+    });
+    if (!updatedExisting && !checklist.some((c) => c.text.includes(answerBody))) {
+      checklist.unshift({
+        id: makeId('chk-sync', checklist.length + 1),
+        text: `${category}: ${answerBody}`,
+        status: 'Confirmed',
+        checked: false
+      });
+    }
+  }
+
+  function matchesChecklistDim(text, dim) {
+    const t = (text || '').toLowerCase();
+    if (dim === 'pages' || dim === 'scope') return /page|screen|scope/.test(t);
+    if (dim === 'timeline') return /launch date|timeline|deadline/.test(t);
+    if (dim === 'budget') return /budget|commercial/.test(t);
+    if (dim === 'content') return /content|copy|media|photo/.test(t);
+    if (dim === 'technical') return /platform|hosting|domain|cms|tech|payment/.test(t);
+    if (dim === 'features') return /feature|user action|form|ordering/.test(t);
+    return false;
+  }
+
+  // --- Diff helper parsers ---
+  function parseDeadlineSignal(quote) {
+    const q = (quote || '').toLowerCase();
+    const months = { jan: 1, january: 1, feb: 2, february: 2, mar: 3, march: 3, apr: 4, april: 4, may: 5, jun: 6, june: 6, jul: 7, july: 7, aug: 8, august: 8, sep: 9, september: 9, oct: 10, october: 10, nov: 11, november: 11, dec: 12, december: 12 };
+    const mMatch = q.match(/\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+(\d{1,2})\b/);
+    if (mMatch) {
+      const m = months[mMatch[1]];
+      const d = parseInt(mMatch[2], 10);
+      return m * 31 + d;
+    }
+    const durMatch = q.match(/\b(\d+|one|two|three|four|six|eight)\s+(days?|weeks?|months?)\b/);
+    if (durMatch) {
+      const words = { one: 1, two: 2, three: 3, four: 4, six: 6, eight: 8 };
+      const n = words[durMatch[1]] || parseInt(durMatch[1], 10);
+      const mult = durMatch[2].startsWith('month') ? 30 : durMatch[2].startsWith('week') ? 7 : 1;
+      return n * mult;
+    }
+    return null;
+  }
+
+  function parseBudgetAmount(quote) {
+    const m = (quote || '').match(/(\d[\d,]*(?:\.\d+)?)\s*([kK])?/);
+    if (!m) return null;
+    let val = parseFloat(m[1].replace(/,/g, ''));
+    if (m[2]) val *= 1000;
+    return Number.isFinite(val) ? val : null;
+  }
+
+  function extractPlatforms(text) {
+    const matches = (text || '').match(/\b(Webflow|WordPress|Shopify|WooCommerce|Squarespace|Wix|React Native|Flutter|iOS and Android|iOS only|Android only)\b/gi);
+    return matches ? Array.from(new Set(matches.map((m) => m.toLowerCase()))) : [];
+  }
+
+  function arePlatformsConflicting(priorList, nextPlat) {
+    const cmsGroup = ['webflow', 'wordpress', 'shopify', 'woocommerce', 'squarespace', 'wix'];
+    if (cmsGroup.includes(nextPlat) && priorList.some((p) => cmsGroup.includes(p) && p !== nextPlat)) {
+      return true;
+    }
+    const mobGroup = ['react native', 'flutter', 'ios only', 'android only', 'ios and android'];
+    if (mobGroup.includes(nextPlat) && priorList.some((p) => mobGroup.includes(p) && p !== nextPlat)) {
+      return true;
+    }
+    return false;
+  }
+
+  function inferDimensionFromQuote(quote) {
+    const q = quote.toLowerCase();
+    if (/photo|image|copy|text|content|logo|brand/.test(q)) return 'content';
+    if (/budget/.test(q)) return 'budget';
+    if (/deadline|timeline|launch/.test(q)) return 'timeline';
+    if (/hosting|domain/.test(q)) return 'technical';
+    return 'scope';
+  }
+
+  function buildQuestionForUncertainty(quote) {
+    const q = quote.toLowerCase();
+    if (/photo|image|copy|text|content/.test(q)) {
+      return `You noted "${quote}" — will you supply these assets before build starts, or should we include content/photography in scope?`;
+    }
+    if (/budget/.test(q)) {
+      return `You mentioned "${quote}" — do you have an approximate budget range so we can propose the right scope?`;
+    }
+    if (/deadline|timeline|launch/.test(q)) {
+      return `You noted "${quote}" — what target launch window or key milestone date would you like us to plan around?`;
+    }
+    return `You mentioned "${quote}" — should we treat this as a required deliverable for launch or keep it out of Phase 1?`;
+  }
+
   function inferDimensionFromMissing(category) {
     const c = (category || '').toLowerCase();
     if (c.includes('timeline')) return 'timeline';
     if (c.includes('budget')) return 'budget';
-    if (c.includes('page')) return 'pages';
-    if (c.includes('func')) return 'features';
-    if (c.includes('resp')) return 'content';
-    if (c.includes('tech')) return 'technical';
+    if (c.includes('page') || c.includes('screen') || c.includes('scope')) return 'pages';
+    if (c.includes('func') || c.includes('payment') || c.includes('catalog') || c.includes('billing') || c.includes('auth')) return 'features';
+    if (c.includes('resp') || c.includes('content') || c.includes('handoff')) return 'content';
+    if (c.includes('tech') || c.includes('platform') || c.includes('store') || c.includes('backend') || c.includes('infra')) return 'technical';
     return 'dod';
   }
 
@@ -650,34 +1273,24 @@
     return 3;
   }
 
-  function computeReadiness(confirmed, unclear, missing) {
-    const confScore = Math.min(confirmed.length * 10, 60);
-    const penalty = unclear.length * 7 + missing.length * 8;
-    const raw = Math.max(8, Math.min(95, 35 + confScore - penalty + (confirmed.length > 3 ? 20 : 0)));
-    let label = 'Needs Clarification First';
-    let tone = 'danger';
-    if (raw >= 75) {
-      label = 'Mostly Clear — Minor Checks';
-      tone = 'success';
-    } else if (raw >= 45) {
-      label = 'Partial Brief — Clarify Gaps';
-      tone = 'warning';
-    }
-    return {
-      score: raw,
-      label,
-      tone
-    };
-  }
-
   function capitalize(str) {
     if (!str) return '';
     return str.charAt(0).toUpperCase() + str.slice(1);
   }
 
-  function emptyAnalysis(text) {
+  function formatNowStamp() {
+    const d = new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  }
+
+  function emptyAnalysis(text, domainId) {
     return {
       originalText: text,
+      mode: 'single',
+      domainId: domainId || 'general',
+      threadMessages: [],
+      threadDiffs: [],
       confirmed: [],
       unclear: [],
       missing: [],
@@ -696,13 +1309,23 @@
       questions: [],
       readiness: {
         score: 0,
+        completeness: 0,
+        riskLevel: 'Awaiting Request',
         label: 'Awaiting Request',
-        tone: 'neutral'
-      }
+        tone: 'neutral',
+        drivers: []
+      },
+      syncLog: []
     };
   }
 
   global.BriefReady = global.BriefReady || {};
   global.BriefReady.analyzeRequest = analyzeRequest;
+  global.BriefReady.analyzeThread = analyzeThread;
+  global.BriefReady.getActiveDomainRules = getActiveDomainRules;
+  global.BriefReady.computeCompletenessAndRisk = computeCompletenessAndRisk;
+  global.BriefReady.encodeClarificationPayload = encodeClarificationPayload;
+  global.BriefReady.decodeClarificationPayload = decodeClarificationPayload;
+  global.BriefReady.parseAndSyncClientReply = parseAndSyncClientReply;
   global.BriefReady.TBD = TBD;
 })(window);

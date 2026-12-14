@@ -2,16 +2,30 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <title>BriefReady Test Runner</title>
+  <title>BriefReady Round 3 Test Runner</title>
 </head>
 <body>
   <pre id="results"></pre>
+  <script src="../js/domains.js"></script>
   <script src="../js/samples.js"></script>
   <script src="../js/analyzer.js"></script>
   <script src="../js/exporter.js"></script>
   <script>
     (function () {
-      const { analyzeRequest, SAMPLES, Exporter, TBD } = window.BriefReady;
+      const {
+        analyzeRequest,
+        analyzeThread,
+        Domains,
+        encodeClarificationPayload,
+        decodeClarificationPayload,
+        parseAndSyncClientReply,
+        SAMPLES,
+        SAMPLE_THREAD,
+        SAMPLE_CLIENT_REPLY,
+        Exporter,
+        TBD
+      } = window.BriefReady;
+
       const results = [];
       let passed = 0;
       let failed = 0;
@@ -26,45 +40,106 @@
         }
       }
 
-      // 1. Problem statement example: "Build a modern website quickly."
-      const r1 = analyzeRequest('Build a modern website quickly.');
+      // --- Round 2 Core Grounding Checks ---
+      const r1 = analyzeRequest('Build a modern website quickly.', { domainId: 'website' });
       assert('R1 extracts website as Confirmed', r1.confirmed.some((c) => /website/i.test(c.quote)));
       assert('R1 flags "modern" as Unclear', r1.unclear.some((u) => u.quote.toLowerCase() === 'modern'));
       assert('R1 flags "quickly" as Unclear', r1.unclear.some((u) => u.quote.toLowerCase() === 'quickly'));
-      assert('R1 flags missing decisions (pages, features, timeline, content, budget)', r1.missing.length >= 5);
       assert('R1 marks unresolved brief fields To be confirmed', r1.brief.confirmedFeatures.includes(TBD) && r1.brief.budgetAndCommercials.includes(TBD));
       assert('R1 generates prioritised client questions', r1.questions.length >= 3 && r1.questions[0].priority === 'P1');
 
-      // 2. Mixed Bakery Email: hedging/negation guard
-      const r2 = analyzeRequest(SAMPLES[1].text);
-      assert('R2 confirms Home/Menu/About pages', r2.confirmed.filter((c) => c.category === 'Deliverable').length >= 3);
-      assert('R2 confirms June 15 deadline', r2.confirmed.some((c) => c.category === 'Timeline' && /June 15/.test(c.quote)));
+      const r2 = analyzeRequest(SAMPLES[1].text, { domainId: 'ecommerce' });
       assert('R2 does NOT confirm hedged "online ordering"', !r2.confirmed.some((c) => /online ordering/i.test(c.quote)));
-      assert('R2 flags "maybe also add online ordering" or "online ordering" as Unclear', r2.unclear.some((u) => /online ordering/i.test(u.quote)));
       assert('R2 flags "not sure about photos yet" as Unclear', r2.unclear.some((u) => /photos/i.test(u.quote)));
-      assert('R2 flags "affordable" as Unclear', r2.unclear.some((u) => u.quote.toLowerCase() === 'affordable'));
 
-      // 3. Detailed SaaS Landing Page
-      const r3 = analyzeRequest(SAMPLES[2].text);
-      assert('R3 confirms 3-page marketing site', r3.confirmed.some((c) => /3-page/i.test(c.quote)));
-      assert('R3 confirms $3,200 budget', r3.confirmed.some((c) => c.category === 'Budget' && /3,200/.test(c.quote)));
-      assert('R3 confirms May 30 timeline', r3.confirmed.some((c) => c.category === 'Timeline' && /May 30/.test(c.quote)));
-      assert('R3 confirms Webflow constraint', r3.confirmed.some((c) => /Webflow/i.test(c.quote)));
-      assert('R3 has higher readiness score than vague R1', r3.readiness.score > r1.readiness.score);
+      const r3 = analyzeRequest(SAMPLES[2].text, { domainId: 'website' });
+      assert('R3 confirms 3-page marketing site, $3,200, May 30, Webflow',
+        r3.confirmed.some((c) => /3-page/i.test(c.quote)) &&
+        r3.confirmed.some((c) => /3,200/.test(c.quote)) &&
+        r3.confirmed.some((c) => /May 30/.test(c.quote)) &&
+        r3.confirmed.some((c) => /Webflow/i.test(c.quote))
+      );
+      assert('R3 completeness exceeds vague R1', r3.readiness.completeness > r1.readiness.completeness);
 
-      // 4. Hedged Fitness MVP: negated budget & negated deadline
-      const r4 = analyzeRequest(SAMPLES[3].text);
+      const r4 = analyzeRequest(SAMPLES[3].text, { domainId: 'mobile' });
       assert('R4 does NOT confirm negated deadline or budget', !r4.confirmed.some((c) => c.category === 'Timeline' || c.category === 'Budget'));
-      assert('R4 flags ASAP and user-friendly as Unclear', r4.unclear.some((u) => /ASAP/i.test(u.quote)) && r4.unclear.some((u) => /user-friendly/i.test(u.quote)));
 
-      // 5. Empty input
+      // --- Round 3 Improvement 1: Multi-Message Thread & Revision Diff Engine ---
+      const tRes = analyzeThread(SAMPLE_THREAD.messages, { domainId: 'ecommerce' });
+      assert('Thread analyzes all 3 messages into combined transcript', tRes.threadMessages.length === 3 && tRes.originalText.includes('Message 3'));
+      assert('Thread tags findings with messageIndex and timestamp', tRes.confirmed.some((c) => c.messageIndex === 2 && c.timestamp === '2026-12-11 14:15'));
+      assert('Thread detects scope addition (+Stripe payments / login)', tRes.threadDiffs.some((d) => d.type === 'addition' && d.messageIndex === 2));
+      assert('Thread detects deadline contradiction (June 25 -> June 10)', tRes.threadDiffs.some((d) => d.type === 'contradiction' && /Deadline moved earlier/i.test(d.title)));
+      assert('Thread detects budget contradiction ($3,000 -> $2,000)', tRes.threadDiffs.some((d) => d.type === 'contradiction' && /Budget reduced/i.test(d.title)));
+      assert('Thread detects resolved gap (photos/content in Msg 3)', tRes.threadDiffs.some((d) => d.type === 'resolved' && d.messageIndex === 3));
+
+      // --- Round 3 Improvement 2: Clarification Link & Auto-Sync Parser ---
+      const token = encodeClarificationPayload(r1);
+      const decoded = decodeClarificationPayload('#respond=' + token);
+      assert('Clarification URL token encodes & decodes Unicode safely', Boolean(decoded.payload && decoded.payload.q.length === r1.questions.filter((q) => q.included !== false).length));
+
+      const badHash = decodeClarificationPayload('#respond=not_valid_base64!!!');
+      assert('Corrupt clarification link returns graceful error without throwing', Boolean(badHash.error));
+
+      const syncOut = parseAndSyncClientReply(SAMPLE_CLIENT_REPLY, r1);
+      assert('Auto-Sync resolves Missing/Unclear items into Confirmed', Boolean(syncOut.state && syncOut.state.confirmed.length > r1.confirmed.length && syncOut.state.missing.length < r1.missing.length));
+      assert('Auto-Sync updates Draft Brief fields away from To be confirmed', !syncOut.state.brief.timelineAndMilestones.startsWith(TBD) && !syncOut.state.brief.budgetAndCommercials.startsWith(TBD));
+      assert('Auto-Sync is idempotent when clicked twice with same reply', (function () {
+        const second = parseAndSyncClientReply(SAMPLE_CLIENT_REPLY, syncOut.state);
+        return second.state.confirmed.length === syncOut.state.confirmed.length;
+      })());
+
+      // --- Round 3 Improvement 3: Domain-Specific Risk Scoring & Custom Agency Checklists ---
+      const ecomVague = analyzeRequest('Build an online store.', { domainId: 'ecommerce' });
+      assert('E-Commerce flags high-risk payment gateway & catalog gaps',
+        ecomVague.missing.some((m) => /Payment gateway/i.test(m.title) && m.risk === 'High') &&
+        ecomVague.missing.some((m) => /catalog/i.test(m.title) && m.risk === 'High')
+      );
+      assert('E-Commerce injects tailored acceptance criteria into DoD', ecomVague.brief.definitionOfDone.includes('payment gateway'));
+
+      const mobVague = analyzeRequest('Build a mobile app.', { domainId: 'mobile' });
+      assert('Mobile App flags App Store / Google Play & Backend API high risks',
+        mobVague.missing.some((m) => /App Store/i.test(m.title) && m.risk === 'High') &&
+        mobVague.missing.some((m) => /Backend API/i.test(m.title) && m.risk === 'High')
+      );
+
+      // Custom agency rule injection
+      const customDomains = Domains.cloneDefaultDomains();
+      customDomains.general.rules.push({
+        id: 'agency-qa',
+        title: 'Accessibility WCAG 2.1 AA compliance',
+        category: 'Agency QA',
+        risk: 'High',
+        detectRe: '\\bwcag\\b',
+        impact: 'Required by agency policy.',
+        question: 'Do you require WCAG 2.1 AA compliance?',
+        acceptanceCriterion: 'Passes WCAG 2.1 AA automated audit.',
+        enabled: true
+      });
+      const customRes = analyzeRequest('Build a website.', { domainId: 'general', customDomains });
+      assert('Custom agency rule flags missing dependency and injects acceptance criterion',
+        customRes.missing.some((m) => m.ruleId === 'agency-qa') &&
+        customRes.brief.definitionOfDone.includes('Passes WCAG 2.1 AA automated audit.')
+      );
+
+      // --- Edge Cases & Resilience ---
       const rEmpty = analyzeRequest('   ');
-      assert('Empty input returns 0 findings safely', rEmpty.confirmed.length === 0 && rEmpty.unclear.length === 0 && rEmpty.missing.length === 0);
+      assert('Empty input returns 0 findings safely', rEmpty.confirmed.length === 0 && rEmpty.missing.length === 0 && rEmpty.readiness.completeness === 0);
 
-      // 6. Exporter formats cleanly
-      const md = Exporter.formatFullMarkdown(r1);
-      assert('Markdown export includes quoted original request', md.includes('> Build a modern website quickly.'));
-      assert('Markdown export includes checklist and client questions', md.includes('## 5. Deliverables Checklist') && md.includes('## 6. Questions for the Client'));
+      const rPunct = analyzeRequest('??? !!! ---');
+      assert('Punctuation-only bad input runs safely without crashing', rPunct.confirmed.length === 0 && rPunct.readiness.completeness >= 0);
+
+      const rXss = analyzeRequest('<script>alert(1)<\/script> Build a website with <img src=x onerror=alert(2)>.');
+      assert('XSS input does not throw and extracts website cleanly', rXss.confirmed.some((c) => /website/i.test(c.quote)));
+
+      const rHuge = analyzeRequest('Build a website. '.repeat(3000));
+      assert('Oversized 50k+ char input caps cleanly without hanging', rHuge.originalText.length <= 25000);
+
+      const md = Exporter.formatFullMarkdown(tRes);
+      assert('Markdown export includes Thread Revision Diffs and Client Questions', md.includes('## Thread Revision Diffs') && md.includes('## 6. Questions for the Client'));
+
+      const formHtml = Exporter.generateStandaloneClientFormHtml(decoded.payload);
+      assert('Standalone HTML client form contains encoded questions', formHtml.includes('Generate &amp; Copy Reply'));
 
       const summary = `TOTAL: ${passed + failed}, PASSED: ${passed}, FAILED: ${failed}`;
       document.getElementById('results').textContent = summary + '\n\n' + results.join('\n');

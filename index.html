@@ -18,50 +18,113 @@
         </div>
       </div>
 
-      <div class="topbar-actions">
+      <div class="topbar-actions" id="workspaceTopActions">
         <span class="privacy-pill" title="All text analysis runs locally in your browser">
           <span class="dot-local" aria-hidden="true"></span>
           Local &amp; Private
         </span>
         <span id="saveStatus" class="save-status" aria-live="polite">Saved locally</span>
+        <button type="button" id="btnPrintPdf" class="btn btn-secondary">Print / PDF</button>
         <button type="button" id="btnCopyAll" class="btn btn-primary">Copy Full Review</button>
         <button type="button" id="btnDownloadMd" class="btn btn-secondary">Download .md</button>
       </div>
     </div>
   </header>
 
-  <main class="workspace">
-    <!-- LEFT COLUMN: Raw Request Input + Quoted Original -->
+  <!-- DEDICATED CLIENT CLARIFICATION VIEW (#respond=... or Preview) -->
+  <main id="clientResponseView" class="client-view hidden" aria-label="Client Clarification Response View">
+    <div class="client-card card">
+      <div class="card-header">
+        <div>
+          <span class="badge badge-unclear">Client Clarification View</span>
+          <h2 id="clientViewTitle" class="card-title" style="margin-top:6px;">Project Clarification</h2>
+          <p class="card-hint">Please answer only the open <code>To be confirmed</code> questions below so we can finalize the project brief.</p>
+        </div>
+        <button type="button" id="btnExitClientView" class="btn btn-secondary btn-sm">Back to BriefReady</button>
+      </div>
+
+      <div id="clientViewError" class="dirty-banner hidden" role="alert"></div>
+
+      <blockquote id="clientViewQuote" class="quoted-box" style="margin-bottom: 16px;"></blockquote>
+
+      <div id="clientQuestionsForm" class="questions-list"></div>
+
+      <div class="client-view-actions">
+        <button type="button" id="btnClientGenerateCopy" class="btn btn-primary">Generate &amp; Copy Reply</button>
+        <button type="button" id="btnClientApplyDirect" class="btn btn-secondary hidden">Apply Answers Directly to BriefReady</button>
+      </div>
+
+      <div id="clientReplyPreviewWrap" class="client-reply-preview hidden">
+        <label for="clientReplyPreview" class="sample-label">Formatted Reply (ready to send back)</label>
+        <textarea id="clientReplyPreview" class="request-textarea" rows="5" readonly></textarea>
+      </div>
+    </div>
+  </main>
+
+  <!-- MAIN BRIEFREADY WORKSPACE -->
+  <main id="mainWorkspace" class="workspace">
+    <!-- LEFT COLUMN: Input / Thread Timeline + Quoted Original -->
     <aside class="pane-left" aria-label="Project Request Input and Original Quote">
       <section class="card card-input">
         <div class="card-header">
           <div>
-            <h2 class="card-title">1. Paste Client Request</h2>
-            <p class="card-hint">Paste an email, chat snippet, or message, or try a sample below.</p>
+            <h2 class="card-title">1. Client Request &amp; Domain</h2>
+            <p class="card-hint">Paste one message or switch to Thread Timeline for multi-message chats.</p>
           </div>
           <button type="button" id="btnClearInput" class="btn btn-ghost btn-sm">Clear</button>
         </div>
 
+        <!-- Domain Selector -->
+        <div class="domain-row">
+          <div class="domain-select-wrap">
+            <label for="domainSelect" class="sample-label">Project Domain</label>
+            <select id="domainSelect" class="domain-select" aria-label="Select project domain"></select>
+          </div>
+          <button type="button" id="btnAutoDomain" class="btn btn-ghost btn-sm" title="Auto-detect domain from request text">Auto-detect</button>
+        </div>
+
+        <!-- Sample Presets -->
         <div class="sample-bar" role="group" aria-label="Sample client requests">
           <span class="sample-label">Try sample:</span>
           <div id="sampleButtons" class="sample-buttons"></div>
         </div>
 
-        <label for="requestInput" class="sr-only">Client project request text</label>
-        <textarea
-          id="requestInput"
-          class="request-textarea"
-          rows="7"
-          placeholder="Paste a client request here, e.g.: Build a modern website quickly..."
-        ></textarea>
-
-        <div id="dirtyBanner" class="dirty-banner hidden" role="status">
-          <span>Input edited — click <strong>Review Request</strong> to update extracted findings (your manual edits below will be replaced).</span>
+        <!-- Mode Toggle: Single vs Thread Timeline -->
+        <div class="mode-switch" role="tablist" aria-label="Input mode">
+          <button type="button" id="modeSingleBtn" class="mode-btn active" role="tab" aria-selected="true">Single Message</button>
+          <button type="button" id="modeThreadBtn" class="mode-btn" role="tab" aria-selected="false">Thread Timeline (<span id="threadCountBadge">1</span>)</button>
         </div>
 
-        <div class="input-footer">
-          <span class="char-meta" id="charMeta">0 words · Ctrl+Enter to review</span>
-          <button type="button" id="btnAnalyze" class="btn btn-primary">Review Request</button>
+        <!-- Single Message View -->
+        <div id="singleInputWrap">
+          <label for="requestInput" class="sr-only">Client project request text</label>
+          <textarea
+            id="requestInput"
+            class="request-textarea"
+            rows="6"
+            placeholder="Paste a client request here, e.g.: Build a modern website quickly..."
+          ></textarea>
+
+          <div id="dirtyBanner" class="dirty-banner hidden" role="status">
+            <span>Input edited — click <strong>Review Request</strong> to refresh extracted findings.</span>
+          </div>
+
+          <div class="input-footer">
+            <span class="char-meta" id="charMeta">0 words · Ctrl+Enter to review</span>
+            <div class="card-actions">
+              <button type="button" id="btnAddFollowupQuick" class="btn btn-secondary btn-sm">+ Follow-up</button>
+              <button type="button" id="btnAnalyze" class="btn btn-primary">Review Request</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Thread Timeline View (Improvement 1) -->
+        <div id="threadInputWrap" class="hidden">
+          <div id="threadMessagesList" class="thread-list"></div>
+          <div class="input-footer">
+            <button type="button" id="btnAddThreadMsg" class="btn btn-secondary btn-sm">+ Add Follow-up Reply</button>
+            <button type="button" id="btnAnalyzeThread" class="btn btn-primary">Analyze Thread &amp; Diff</button>
+          </div>
         </div>
       </section>
 
@@ -89,9 +152,9 @@
       </section>
     </aside>
 
-    <!-- RIGHT COLUMN: Review Output, Draft Brief, Checklist, Client Questions -->
+    <!-- RIGHT COLUMN: Completeness/Risk, Thread Diff, Findings, Brief, Checklist, Questions + Auto-Sync -->
     <section class="pane-right" aria-label="Brief Review Results">
-      <!-- Summary & Section Navigation -->
+      <!-- Completeness & Scope-Risk Bar (Improvement 3) -->
       <div class="readiness-bar card">
         <div class="readiness-left">
           <div class="stat-pills">
@@ -100,26 +163,61 @@
             <span class="stat-pill stat-missing"><strong id="countMissing">0</strong> Missing</span>
           </div>
           <div class="readiness-meter">
-            <span id="readinessLabel" class="readiness-label">Awaiting Request</span>
+            <div class="readiness-top">
+              <span id="readinessLabel" class="readiness-label">Awaiting Request</span>
+              <span id="riskDrivers" class="risk-drivers"></span>
+            </div>
             <div class="meter-track" aria-hidden="true">
               <div id="readinessFill" class="meter-fill" style="width: 0%"></div>
             </div>
           </div>
         </div>
 
-        <div class="section-tabs" role="tablist" aria-label="View filter">
-          <button type="button" class="tab-btn active" data-filter="all" role="tab" aria-selected="true">All</button>
-          <button type="button" class="tab-btn" data-filter="findings" role="tab" aria-selected="false">Findings</button>
-          <button type="button" class="tab-btn" data-filter="brief" role="tab" aria-selected="false">Draft Brief</button>
-          <button type="button" class="tab-btn" data-filter="checklist" role="tab" aria-selected="false">Checklist</button>
-          <button type="button" class="tab-btn" data-filter="questions" role="tab" aria-selected="false">Questions</button>
+        <div class="readiness-right">
+          <button type="button" id="btnToggleAgencyRules" class="btn btn-secondary btn-sm">Agency Rules</button>
+          <div class="section-tabs" role="tablist" aria-label="View filter">
+            <button type="button" class="tab-btn active" data-filter="all" role="tab" aria-selected="true">All</button>
+            <button type="button" class="tab-btn" data-filter="findings" role="tab" aria-selected="false">Findings</button>
+            <button type="button" class="tab-btn" data-filter="brief" role="tab" aria-selected="false">Draft Brief</button>
+            <button type="button" class="tab-btn" data-filter="checklist" role="tab" aria-selected="false">Checklist</button>
+            <button type="button" class="tab-btn" data-filter="questions" role="tab" aria-selected="false">Questions</button>
+          </div>
         </div>
       </div>
+
+      <!-- Custom Agency Rules & Risk Templates Drawer (Improvement 3) -->
+      <section id="agencyRulesPanel" class="card hidden" aria-label="Custom Agency Rules and Risk Templates">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Agency Risk Rules &amp; Acceptance Templates (<span id="agencyDomainLabel">General</span>)</h2>
+            <p class="card-hint">Enable, edit, or add agency checks. Unsatisfied High-Risk rules flag missing dependencies and inject tailored acceptance criteria.</p>
+          </div>
+          <div class="card-actions">
+            <button type="button" id="btnResetDomainRules" class="btn btn-ghost btn-sm">Reset Defaults</button>
+            <button type="button" id="btnAddAgencyRule" class="btn btn-secondary btn-sm">+ Add Rule</button>
+            <button type="button" id="btnCloseAgencyRules" class="btn btn-ghost btn-sm">Close</button>
+          </div>
+        </div>
+        <div id="agencyRulesList" class="rules-list"></div>
+      </section>
+
+      <!-- Thread Revision Diff Summary (Improvement 1) -->
+      <section id="threadDiffSection" class="card review-section hidden" data-section="findings" aria-label="Thread Revision Diff">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">
+              <span class="badge badge-diff">Thread Diff</span>
+              Revision &amp; Contradiction Log
+            </h2>
+            <p class="card-hint">Tracks scope additions, resolved gaps, and timeline/budget contradictions across client replies.</p>
+          </div>
+        </div>
+        <div id="threadDiffList" class="items-list"></div>
+      </section>
 
       <!-- SECTION: Findings Breakdown -->
       <section class="review-section" data-section="findings">
         <div class="findings-grid">
-          <!-- Confirmed -->
           <article class="card finding-card finding-confirmed">
             <div class="card-header">
               <div>
@@ -127,14 +225,13 @@
                   <span class="badge badge-confirmed">Confirmed</span>
                   Explicit Requirements
                 </h2>
-                <p class="card-hint">Stated directly in the request with exact phrase citation.</p>
+                <p class="card-hint">Stated directly in the request or synced from client replies, with verbatim citations.</p>
               </div>
               <button type="button" id="btnAddConfirmed" class="btn btn-ghost btn-sm">+ Add</button>
             </div>
             <div id="confirmedList" class="items-list"></div>
           </article>
 
-          <!-- Unclear -->
           <article class="card finding-card finding-unclear">
             <div class="card-header">
               <div>
@@ -149,15 +246,14 @@
             <div id="unclearList" class="items-list"></div>
           </article>
 
-          <!-- Missing -->
           <article class="card finding-card finding-missing">
             <div class="card-header">
               <div>
                 <h2 class="card-title">
                   <span class="badge badge-missing">Missing</span>
-                  Unsettled Decisions
+                  Unsettled Decisions &amp; Domain Risks
                 </h2>
-                <p class="card-hint">Important scoping details the request did not state.</p>
+                <p class="card-hint">Omitted parameters weighted by scope risk. Fill in an answer inline to resolve directly.</p>
               </div>
               <button type="button" id="btnAddMissing" class="btn btn-ghost btn-sm">+ Add</button>
             </div>
@@ -171,7 +267,7 @@
         <div class="card-header">
           <div>
             <h2 class="card-title">2. Editable Draft Brief</h2>
-            <p class="card-hint">Built strictly from confirmed facts. Unresolved fields are marked <code>To be confirmed</code>.</p>
+            <p class="card-hint">Built strictly from confirmed facts. Unresolved fields remain <code>To be confirmed</code>.</p>
           </div>
           <div class="card-actions">
             <button type="button" id="btnResetEdits" class="btn btn-ghost btn-sm" title="Re-run analyzer and discard manual edits">Reset to Scan</button>
@@ -221,8 +317,8 @@
           </div>
 
           <div class="field-group field-full">
-            <label for="briefDoD">Definition of Done &amp; Sign-off</label>
-            <textarea id="briefDoD" class="field-textarea" rows="2" data-brief-key="definitionOfDone"></textarea>
+            <label for="briefDoD">Definition of Done &amp; Tailored Acceptance Criteria</label>
+            <textarea id="briefDoD" class="field-textarea" rows="4" data-brief-key="definitionOfDone"></textarea>
           </div>
         </div>
       </section>
@@ -243,30 +339,74 @@
         <div id="checklistContainer" class="checklist-list"></div>
       </section>
 
-      <!-- SECTION: Prioritised Client Questions -->
+      <!-- SECTION: Prioritised Client Questions + Clarification Link & Auto-Sync Parser (Improvement 2) -->
       <section class="card review-section" data-section="questions">
         <div class="card-header">
           <div>
-            <h2 class="card-title">4. Prioritised Questions for the Client</h2>
-            <p class="card-hint">Edit, toggle, or reprioritise questions, then copy a ready-to-send message.</p>
+            <h2 class="card-title">4. Client Questions, Clarification Link &amp; Reply Sync</h2>
+            <p class="card-hint">Copy questions, share an interactive Client Clarification Link, or paste their reply below to auto-update the brief.</p>
           </div>
           <div class="card-actions">
+            <select id="questionFormatSelect" class="domain-select" aria-label="Client question copy format" style="width:auto;">
+              <option value="plain">Plain (WhatsApp/Slack)</option>
+              <option value="markdown">Markdown</option>
+            </select>
             <label class="toggle-inline">
               <input type="checkbox" id="toggleGreeting" checked />
-              <span>Include greeting</span>
+              <span>Greeting</span>
             </label>
-            <button type="button" id="btnAddQuestion" class="btn btn-ghost btn-sm">+ Add Question</button>
-            <button type="button" id="btnCopyQuestions" class="btn btn-primary btn-sm">Copy Client Message</button>
+            <button type="button" id="btnAddQuestion" class="btn btn-ghost btn-sm">+ Add</button>
+            <button type="button" id="btnCopyQuestions" class="btn btn-primary btn-sm">Copy Message</button>
+          </div>
+        </div>
+
+        <!-- Clarification Share Bar -->
+        <div class="clarify-share-bar">
+          <div class="clarify-share-text">
+            <strong>Interactive Client Clarification View:</strong> Send a link or standalone HTML form containing only open <code>To be confirmed</code> questions.
+          </div>
+          <div class="card-actions">
+            <button type="button" id="btnCopyClarifyLink" class="btn btn-secondary btn-sm">Copy Clarification Link</button>
+            <button type="button" id="btnPreviewClientView" class="btn btn-secondary btn-sm">Preview Client View</button>
+            <button type="button" id="btnDownloadClientForm" class="btn btn-ghost btn-sm">Download Form (.html)</button>
           </div>
         </div>
 
         <div id="questionsContainer" class="questions-list"></div>
+
+        <!-- Auto-Sync Client Reply Box -->
+        <div class="autosync-box">
+          <div class="card-header" style="margin-bottom: 8px;">
+            <div>
+              <h3 class="autosync-title">Auto-Sync Client Reply</h3>
+              <p class="card-hint">Paste the client's numbered or natural-language reply to automatically resolve Missing/Unclear items into Confirmed requirements.</p>
+            </div>
+            <button type="button" id="btnInsertSampleReply" class="btn btn-ghost btn-sm">Insert Sample Reply</button>
+          </div>
+
+          <label for="clientReplyInput" class="sr-only">Paste client clarification reply</label>
+          <textarea
+            id="clientReplyInput"
+            class="request-textarea"
+            rows="4"
+            style="min-height: 92px;"
+            placeholder="Paste client reply here, e.g.:&#10;1. We need 5 pages: Home, Menu, Catering, About, Contact.&#10;2. Launch by July 15, budget is $3,000."
+          ></textarea>
+
+          <div id="syncBanner" class="sync-banner hidden" role="status"></div>
+
+          <div class="input-footer">
+            <span class="char-meta">Matches numbered answers (1, 2, 3...) or detects dates, budgets, pages &amp; exclusions.</span>
+            <button type="button" id="btnSyncReply" class="btn btn-primary btn-sm">Parse &amp; Sync Answers</button>
+          </div>
+        </div>
       </section>
     </section>
   </main>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
+  <script defer src="js/domains.js"></script>
   <script defer src="js/samples.js"></script>
   <script defer src="js/analyzer.js"></script>
   <script defer src="js/exporter.js"></script>
