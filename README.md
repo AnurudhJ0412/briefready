@@ -30,9 +30,12 @@ cd briefready
 1. **Paste Client Request & Quote Preservation**  
    Paste any raw request (or load a built-in sample). The **Original Request (Quoted)** pane preserves the client's exact text with interactive `Confirmed` (emerald) and `Unclear` (amber) phrase highlights linked to every finding.
 2. **Three-Way Grounded Audit**  
-   - **Confirmed**: Explicit deliverables, pages, features, dates, budgets, responsibilities, and technical constraints—each cited with an exact verbatim substring.
-   - **Unclear**: Subjective adjectives (`"modern"`, `"simple"`, `"affordable"`), unbounded timelines (`"quickly"`, `"ASAP"`), open-ended quantifiers (`"etc."`), and hedged/negated clauses (`"maybe online ordering"`, `"not sure about photos yet"`).
+   - **Confirmed**: Explicit deliverables, pages, features, dates, budgets, responsibilities, business context (`"for our bakery"`), explicit out-of-scope exclusions (`"no online ordering"`), and technical constraints—each cited with an exact verbatim substring.
+   - **Unclear**: Subjective adjectives (`"modern"`, `"make it pop"`, `"seo-friendly"`), unbounded timelines (`"quickly"`, `"ASAP"`), open-ended quantifiers (`"etc."`), and hedged/negated clauses (`"maybe online ordering"`, `"not sure about photos yet"`).
    - **Missing**: Omitted scoping decisions weighted by risk, with an inline **Resolve** input to confirm answers directly.
+3. **Optional Sign-In, Studio Signature & Saved Briefs History**  
+   - Opens directly into the workspace as **Guest** (zero sign-in wall for evaluators), with an optional **Sign In / Create Account** page (`#login` or the topbar **Guest · Sign In** button, including 1-click **Demo Credentials**: `demo@briefready.app` / `BriefReady2026!`).
+   - Save multiple client brief reviews per account inside **Saved Briefs**, restore or delete previous audits, and configure your **Outreach Signature** (`Name · Studio`) to auto-sign copied client clarification messages and Markdown reports.
 3. **Editable Draft Brief & Deliverables Checklist**  
    All unstated fields default strictly to **`To be confirmed`**. Every section, checklist item, and question can be edited inline and persists automatically in `localStorage`.
 4. **Multi-Format Export**  
@@ -71,20 +74,21 @@ briefready/
 ├── README.md              # Setup, architecture, and usage documentation
 ├── .nojekyll              # Ensures clean static hosting on GitHub Pages
 ├── js/
+│   ├── auth.js            # Browser-local login, registration, studio profile & saved briefs history
 │   ├── domains.js         # Domain presets, high-risk dependency rules & acceptance criteria
 │   ├── samples.js         # Single-message presets, 3-message thread sample & sample reply
 │   ├── analyzer.js        # Deterministic extractor, thread diff engine, URL codec & reply auto-sync
 │   ├── exporter.js        # Markdown, checklist, chat/email & standalone HTML form exporters
 │   └── app.js             # UI controller, inline editing, routing & localStorage persistence
 └── tests/
-    └── test_runner.html   # 31 automated browser assertions (core, Round 3 & edge cases)
+    └── test_runner.html   # 39 automated browser assertions (core, Round 3, auth & edge cases)
 ```
 
 ---
 
 ## Running Automated Tests
 
-Open `tests/test_runner.html` in any browser (or serve via `python -m http.server 8000` and visit `http://localhost:8000/tests/test_runner.html`) to run all **31 automated assertions** covering:
+Open `tests/test_runner.html` in any browser (or serve via `python -m http.server 8000` and visit `http://localhost:8000/tests/test_runner.html`) to run all **39 automated assertions** covering:
 - Verbatim extraction & hedging/negation guards
 - Multi-message thread diff & contradiction detection
 - Clarification link encoding/decoding, corrupt-link safety & idempotent reply auto-sync

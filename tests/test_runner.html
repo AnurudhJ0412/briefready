@@ -6,13 +6,15 @@
 </head>
 <body>
   <pre id="results"></pre>
+  <script src="../js/auth.js"></script>
   <script src="../js/domains.js"></script>
   <script src="../js/samples.js"></script>
   <script src="../js/analyzer.js"></script>
   <script src="../js/exporter.js"></script>
   <script>
-    (function () {
+    (async function () {
       const {
+        Auth,
         analyzeRequest,
         analyzeThread,
         Domains,
@@ -64,6 +66,12 @@
       const r4 = analyzeRequest(SAMPLES[3].text, { domainId: 'mobile' });
       assert('R4 does NOT confirm negated deadline or budget', !r4.confirmed.some((c) => c.category === 'Timeline' || c.category === 'Budget'));
 
+      // --- Enhanced Extraction: Business Context, Exclusions, Expanded Vague ---
+      const rCtx = analyzeRequest('Hi, we need a website for our bakery with no online ordering, just make it pop and seo-friendly.', { domainId: 'website' });
+      assert('Extracts Business Context ("for our bakery")', rCtx.confirmed.some((c) => c.category === 'Business Context' && /bakery/i.test(c.quote)));
+      assert('Captures explicit out-of-scope Exclusion ("no online ordering")', rCtx.confirmed.some((c) => c.category === 'Exclusion' && /no online ordering/i.test(c.quote)));
+      assert('Flags expanded vague phrases ("make it pop", "seo-friendly")', rCtx.unclear.some((u) => /make it pop/i.test(u.quote)) && rCtx.unclear.some((u) => /seo-friendly/i.test(u.quote)));
+
       // --- Round 3 Improvement 1: Multi-Message Thread & Revision Diff Engine ---
       const tRes = analyzeThread(SAMPLE_THREAD.messages, { domainId: 'ecommerce' });
       assert('Thread analyzes all 3 messages into combined transcript', tRes.threadMessages.length === 3 && tRes.originalText.includes('Message 3'));
@@ -103,7 +111,6 @@
         mobVague.missing.some((m) => /Backend API/i.test(m.title) && m.risk === 'High')
       );
 
-      // Custom agency rule injection
       const customDomains = Domains.cloneDefaultDomains();
       customDomains.general.rules.push({
         id: 'agency-qa',
@@ -122,6 +129,21 @@
         customRes.brief.definitionOfDone.includes('Passes WCAG 2.1 AA automated audit.')
       );
 
+      // --- Auth, Profile & Saved Briefs ---
+      await Auth.ensureDemoUser();
+      const badLogin = await Auth.signIn(Auth.DEMO_EMAIL, 'wrongpass');
+      assert('Auth rejects incorrect password cleanly', Boolean(badLogin.error));
+      const okLogin = await Auth.signIn(Auth.DEMO_EMAIL, Auth.DEMO_PASS);
+      assert('Auth signs in demo user successfully', Boolean(okLogin.session && okLogin.session.mode === 'authenticated'));
+      const savedEntry = Auth.saveBriefSnapshot(okLogin.session.userId, r1, 'Bakery Smoke Test');
+      assert('Saved briefs stores and lists per-user snapshot', Auth.listSavedBriefs(okLogin.session.userId).some((s) => s.id === savedEntry.id));
+      Auth.deleteSavedBrief(okLogin.session.userId, savedEntry.id);
+      assert('Saved briefs deletes snapshot cleanly', !Auth.listSavedBriefs(okLogin.session.userId).some((s) => s.id === savedEntry.id));
+
+      const signedMsg = Exporter.formatClientMessage(r1.questions, true, 'plain', okLogin.session);
+      assert('Client outreach message includes signed-in studio signature', signedMsg.includes('Anurudh Jaiswal') && signedMsg.includes('Eclipse_Coder_ Studio'));
+      Auth.logout();
+
       // --- Edge Cases & Resilience ---
       const rEmpty = analyzeRequest('   ');
       assert('Empty input returns 0 findings safely', rEmpty.confirmed.length === 0 && rEmpty.missing.length === 0 && rEmpty.readiness.completeness === 0);
@@ -135,8 +157,8 @@
       const rHuge = analyzeRequest('Build a website. '.repeat(3000));
       assert('Oversized 50k+ char input caps cleanly without hanging', rHuge.originalText.length <= 25000);
 
-      const md = Exporter.formatFullMarkdown(tRes);
-      assert('Markdown export includes Thread Revision Diffs and Client Questions', md.includes('## Thread Revision Diffs') && md.includes('## 6. Questions for the Client'));
+      const md = Exporter.formatFullMarkdown(tRes, okLogin.session);
+      assert('Markdown export includes Prepared-by, Thread Diffs & Questions', md.includes('**Prepared by:**') && md.includes('## Thread Revision Diffs') && md.includes('## 6. Questions for the Client'));
 
       const formHtml = Exporter.generateStandaloneClientFormHtml(decoded.payload);
       assert('Standalone HTML client form contains encoded questions', formHtml.includes('Generate &amp; Copy Reply'));

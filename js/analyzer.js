@@ -13,9 +13,18 @@
   const HEDGE_OR_NEGATION_RE =
     /\b(maybe|perhaps|possibly|might|could also|not sure|unsure|uncertain|haven['’]?t finalized|have not finalized|haven['’]?t decided|not decided|no fixed|no specific|no concrete|don['’]?t have|do not have|without|if it['’]?s easy|if it is easy|if possible|or something|something similar|kind of|sort of|tbd|to be decided|not yet)\b/i;
 
+  const EXPLICIT_EXCLUSION_PATTERNS = [
+    {
+      re: /\b(?:no|without|don['’]?t need|do not need|skip|omit|exclude|not looking for)\s+(?:a\s+|an\s+|any\s+)?(online ordering|blog|e-?commerce|cms|login|authentication|payments?|checkout|animations?|mobile app|backend|dark mode|multilingual|search|admin panel)\b/gi,
+      category: 'Exclusion',
+      dimension: 'scope',
+      format: (m) => `Explicitly out of scope: ${m[0].trim()}`
+    }
+  ];
+
   const VAGUE_PATTERNS = [
     {
-      re: /\b(modern|sleek|clean|minimal|minimalist|fresh|trendy|stylish|professional|nice|cool|good-looking|attractive|polished|premium|high-end)\b/gi,
+      re: /\b(modern|sleek|clean|minimal|minimalist|fresh|trendy|stylish|professional|nice|cool|good-looking|attractive|polished|premium|high-end|world[- ]class|best[- ]in[- ]class|cutting[- ]edge|make it pop|look good)\b/gi,
       category: 'Design / Aesthetic',
       reason: 'Subjective visual adjective — does not define layout, typography, colors, or reference examples.',
       questionTemplate: (q) => `You mentioned wanting a "${q}" look — can you share 2–3 reference sites or brand guidelines that show what you mean?`,
@@ -23,7 +32,7 @@
       dimension: 'design'
     },
     {
-      re: /\b(quickly|asap|a\.s\.a\.p\.?|as soon as possible|urgent|urgently|right away|soon|rush|tight timeline|fast turnaround|fast)\b/gi,
+      re: /\b(quickly|asap|a\.s\.a\.p\.?|as soon as possible|urgent|urgently|right away|soon|rush|tight timeline|fast turnaround|fast|whenever possible)\b/gi,
       category: 'Timeline',
       reason: 'Unbounded urgency — does not state a concrete target launch date or milestone.',
       questionTemplate: (q) => `You noted "${q}" — what specific launch date or target week are you aiming for?`,
@@ -31,7 +40,7 @@
       dimension: 'timeline'
     },
     {
-      re: /\b(simple|basic|lightweight|easy|straightforward|standard|typical|usual|normal)\b/gi,
+      re: /\b(simple|basic|lightweight|easy|straightforward|standard|typical|usual|normal|nothing too crazy|pretty easy)\b/gi,
       category: 'Scope Complexity',
       reason: 'Relative complexity term — different stakeholders interpret "simple" or "standard" very differently.',
       questionTemplate: (q) => `When you describe this as "${q}", which specific pages or features must be included vs. left out?`,
@@ -39,15 +48,15 @@
       dimension: 'scope'
     },
     {
-      re: /\b(user[- ]friendly|intuitive|seamless|smooth|engaging|responsive feel|great UX)\b/gi,
+      re: /\b(user[- ]friendly|intuitive|seamless|smooth|engaging|responsive feel|great UX|seo[- ]friendly)\b/gi,
       category: 'User Experience',
-      reason: 'Aspirational UX quality — lacks measurable flows, accessibility targets, or device requirements.',
-      questionTemplate: (q) => `What key user actions need to work smoothly to satisfy "${q}" (e.g., mobile checkout, quick booking, WCAG accessibility)?`,
+      reason: 'Aspirational quality — lacks measurable flows, accessibility targets, or concrete technical checks.',
+      questionTemplate: (q) => `What measurable checks or user actions need to work to satisfy "${q}"?`,
       priority: 'P3',
       dimension: 'features'
     },
     {
-      re: /\b(affordable|cheap|budget[- ]friendly|low[- ]cost|reasonable|inexpensive|cost[- ]effective|not too expensive)\b/gi,
+      re: /\b(affordable|cheap|budget[- ]friendly|low[- ]cost|reasonable|inexpensive|cost[- ]effective|not too expensive|minimal budget|tight budget)\b/gi,
       category: 'Budget',
       reason: 'Vague pricing expectation — does not specify an actual budget ceiling or range.',
       questionTemplate: (q) => `You mentioned keeping it "${q}" — what budget range have you set aside for this project?`,
@@ -63,9 +72,9 @@
       dimension: 'technical'
     },
     {
-      re: /\b(etc\.?|and more|and so on|or something similar|something similar|a few|several|some pages|some features|various)\b/gi,
+      re: /\b(etc\.?|and more|and so on|and stuff|or something similar|something similar|some kind of|like [A-Z][a-z]+|a few|several|some pages|some features|various)\b/gi,
       category: 'Open-Ended Scope',
-      reason: 'Open-ended quantifier — leaves the exact list of deliverables or features undefined.',
+      reason: 'Open-ended quantifier or comparison — leaves the exact list of deliverables or features undefined.',
       questionTemplate: (q) => `You wrote "${q}" — can you list every concrete item you expect in this first release so nothing is assumed?`,
       priority: 'P1',
       dimension: 'scope'
@@ -171,10 +180,25 @@
       format: (m) => `Existing asset/reference: ${m[0].trim()}`
     },
     {
-      re: /\b(Webflow|WordPress|Shopify|WooCommerce|Squarespace|Wix|React Native|Flutter|React|Next\.js|Figma|HubSpot|Stripe|DNS cutover|clean handoff|GDPR|WCAG)\b/gi,
+      re: /\b(Webflow|WordPress|Shopify|WooCommerce|Squarespace|Wix|React Native|Flutter|React|Next\.js|Tailwind(?: CSS)?|Node\.js|Python|PostgreSQL|Firebase|Supabase|Figma|HubSpot|Stripe|PayPal|Razorpay|Calendly|Zapier|Google Analytics|DNS cutover|clean handoff|GDPR|WCAG(?: 2\.\d(?: AA)?)?|SSL)\b/gi,
       category: 'Constraint',
       dimension: 'technical',
       format: (m) => `Tech / tool constraint: ${m[0].trim()}`
+    },
+    {
+      re: /\b(\d+\s+(?:rounds? of )?revisions?)\b/gi,
+      category: 'Constraint',
+      dimension: 'dod',
+      format: (m) => `Revision limit stated: ${m[0].trim()}`
+    }
+  ];
+
+  const CONTEXT_PATTERNS = [
+    {
+      re: /\b(for (?:our|my|the|a)\s+(?!launch\b)(?:[a-z0-9'-]+)(?:\s+(?!with\b|by\b|in\b|on\b|to\b|and\b|that\b|which\b|asap\b|quickly\b)[a-z0-9'-]+){0,2}|for\s+(?:personal trainers|small businesses|startups|clinics|restaurants|agencies|students|freelancers))\b/gi,
+      category: 'Business Context',
+      dimension: 'context',
+      format: (m) => `Target business/audience: ${m[0].trim()}`
     }
   ];
 
@@ -222,6 +246,30 @@
     const coveredDimensions = new Set();
 
     if (!text) return { text, confirmed, unclear, coveredDimensions };
+
+    // 0. Capture explicit out-of-scope exclusions first
+    EXPLICIT_EXCLUSION_PATTERNS.forEach((pat) => {
+      pat.re.lastIndex = 0;
+      let match;
+      while ((match = pat.re.exec(text)) !== null) {
+        const quote = match[0].trim();
+        const start = match.index;
+        const end = start + match[0].length;
+        if (!overlaps(confirmed, start, end)) {
+          confirmed.push({
+            id: makeId('conf', confirmed.length + 1),
+            status: 'Confirmed',
+            category: pat.category,
+            dimension: pat.dimension,
+            summary: pat.format(match),
+            quote,
+            start,
+            end,
+            ...(meta || {})
+          });
+        }
+      }
+    });
 
     EXPLICIT_UNCERTAINTY_PATTERNS.forEach((pat) => {
       pat.re.lastIndex = 0;
@@ -278,7 +326,8 @@
       ...BUDGET_PATTERNS,
       ...RESPONSIBILITY_PATTERNS,
       ...ARTIFACT_PATTERNS,
-      ...FEATURE_PATTERNS
+      ...FEATURE_PATTERNS,
+      ...CONTEXT_PATTERNS
     ];
 
     extractionGroups.forEach((pat) => {
@@ -289,7 +338,7 @@
         const start = match.index;
         const end = start + match[0].length;
 
-        if (overlaps(unclear, start, end)) continue;
+        if (overlaps(unclear, start, end) || overlaps(confirmed, start, end)) continue;
 
         if (isHedgedOrNegated(text, start, end)) {
           if (!overlaps(unclear, start, end)) {

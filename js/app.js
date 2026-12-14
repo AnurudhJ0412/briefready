@@ -1,5 +1,5 @@
 /**
- * BriefReady — Round 3 Workspace & Client Clarification View Controller
+ * BriefReady — Round 3 Workspace, Login/Profile, Saved Briefs & Client Clarification Controller
  */
 (function (global) {
   'use strict';
@@ -8,6 +8,7 @@
   const RULES_STORAGE_KEY = 'briefready_custom_domains_v1';
 
   const {
+    Auth,
     SAMPLES,
     SAMPLE_THREAD,
     SAMPLE_CLIENT_REPLY,
@@ -24,6 +25,7 @@
   } = global.BriefReady;
 
   let state = null;
+  let session = null;
   let customDomains = null;
   let activeFilter = 'all';
   let activeHighlightId = null;
@@ -32,13 +34,21 @@
 
   const dom = {};
 
-  function init() {
+  async function init() {
     cacheDom();
+    if (Auth) {
+      await Auth.ensureDemoUser();
+      session = Auth.getSession();
+    } else {
+      session = { mode: 'guest', userId: 'guest', name: 'Guest User', studio: '', email: '' };
+    }
     loadCustomDomains();
     renderDomainOptions();
     renderSampleChips();
     loadInitialState();
     bindEvents();
+    renderAccountUi();
+    renderSavedBriefs();
     checkUrlHashRoute();
     renderAll();
   }
@@ -46,6 +56,41 @@
   function cacheDom() {
     dom.mainWorkspace = document.getElementById('mainWorkspace');
     dom.workspaceTopActions = document.getElementById('workspaceTopActions');
+
+    // Auth / Login View
+    dom.authView = document.getElementById('authView');
+    dom.btnOpenAuth = document.getElementById('btnOpenAuth');
+    dom.accountAvatar = document.getElementById('accountAvatar');
+    dom.accountLabel = document.getElementById('accountLabel');
+    dom.authTabSignIn = document.getElementById('authTabSignIn');
+    dom.authTabRegister = document.getElementById('authTabRegister');
+    dom.signInForm = document.getElementById('signInForm');
+    dom.registerForm = document.getElementById('registerForm');
+    dom.loginEmail = document.getElementById('loginEmail');
+    dom.loginPassword = document.getElementById('loginPassword');
+    dom.regName = document.getElementById('regName');
+    dom.regStudio = document.getElementById('regStudio');
+    dom.regEmail = document.getElementById('regEmail');
+    dom.regPassword = document.getElementById('regPassword');
+    dom.authErrorBanner = document.getElementById('authErrorBanner');
+    dom.btnFillDemo = document.getElementById('btnFillDemo');
+    dom.btnAuthGuest = document.getElementById('btnAuthGuest');
+    dom.btnGuestBottom = document.getElementById('btnGuestBottom');
+
+    // Saved Briefs & Profile Drawer
+    dom.btnToggleSavedDrawer = document.getElementById('btnToggleSavedDrawer');
+    dom.savedCountBadge = document.getElementById('savedCountBadge');
+    dom.savedDrawer = document.getElementById('savedDrawer');
+    dom.btnCloseSavedDrawer = document.getElementById('btnCloseSavedDrawer');
+    dom.btnSignOut = document.getElementById('btnSignOut');
+    dom.profileNameInput = document.getElementById('profileNameInput');
+    dom.profileStudioInput = document.getElementById('profileStudioInput');
+    dom.btnSaveProfile = document.getElementById('btnSaveProfile');
+    dom.saveBriefNameInput = document.getElementById('saveBriefNameInput');
+    dom.btnSaveCurrentBrief = document.getElementById('btnSaveCurrentBrief');
+    dom.savedBriefsList = document.getElementById('savedBriefsList');
+
+    // Client View
     dom.clientResponseView = document.getElementById('clientResponseView');
     dom.clientViewTitle = document.getElementById('clientViewTitle');
     dom.clientViewError = document.getElementById('clientViewError');
@@ -57,6 +102,7 @@
     dom.clientReplyPreviewWrap = document.getElementById('clientReplyPreviewWrap');
     dom.clientReplyPreview = document.getElementById('clientReplyPreview');
 
+    // Input & Thread
     dom.domainSelect = document.getElementById('domainSelect');
     dom.btnAutoDomain = document.getElementById('btnAutoDomain');
     dom.sampleButtons = document.getElementById('sampleButtons');
@@ -80,6 +126,7 @@
     dom.toggleHighlights = document.getElementById('toggleHighlights');
     dom.quotedOriginal = document.getElementById('quotedOriginal');
 
+    // Readiness & Rules
     dom.countConfirmed = document.getElementById('countConfirmed');
     dom.countUnclear = document.getElementById('countUnclear');
     dom.countMissing = document.getElementById('countMissing');
@@ -144,7 +191,6 @@
         const parsed = JSON.parse(saved);
         if (parsed && parsed.general && Array.isArray(parsed.general.rules)) {
           customDomains = parsed;
-          // Restore regexes from defaults where needed
           const defaults = Domains.cloneDefaultDomains();
           Object.keys(defaults).forEach((k) => {
             if (!customDomains[k]) {
@@ -208,7 +254,7 @@
         }
       }
     } catch (_) {
-      // Ignore corrupt state and load clean default
+      // Ignore corrupt state
     }
 
     const firstSample = SAMPLES[0];
@@ -231,6 +277,83 @@
     }
   }
 
+  function renderAccountUi() {
+    if (!session) return;
+    const isAuth = session.mode === 'authenticated';
+    const initial = (session.name || 'G').trim().charAt(0).toUpperCase() || 'G';
+    dom.accountAvatar.textContent = initial;
+    dom.accountAvatar.classList.toggle('is-auth', isAuth);
+    dom.accountLabel.textContent = isAuth
+      ? `${session.name}${session.studio ? ` · ${session.studio}` : ''}`
+      : 'Guest · Sign In';
+    dom.btnSignOut.classList.toggle('hidden', !isAuth);
+
+    dom.profileNameInput.value = session.name === 'Guest User' ? '' : (session.name || '');
+    dom.profileStudioInput.value = session.studio || '';
+  }
+
+  function renderSavedBriefs() {
+    if (!Auth) return;
+    const list = Auth.listSavedBriefs(session ? session.userId : 'guest');
+    dom.savedCountBadge.textContent = String(list.length);
+    dom.savedBriefsList.innerHTML = '';
+
+    if (list.length === 0) {
+      dom.savedBriefsList.innerHTML = '<div class="empty-state">No saved briefs yet. Click <strong>Save Current Brief</strong> to bookmark this review.</div>';
+      return;
+    }
+
+    list.forEach((entry) => {
+      const card = document.createElement('div');
+      card.className = 'saved-item-card';
+
+      const title = document.createElement('div');
+      title.className = 'saved-item-title';
+      title.textContent = entry.title;
+
+      const meta = document.createElement('div');
+      meta.className = 'saved-item-meta';
+      meta.textContent = `${entry.completeness}% Complete · ${entry.riskLevel} · ${entry.savedAt}`;
+
+      const actions = document.createElement('div');
+      actions.className = 'card-actions';
+
+      const loadBtn = document.createElement('button');
+      loadBtn.type = 'button';
+      loadBtn.className = 'btn btn-secondary btn-sm';
+      loadBtn.textContent = 'Load';
+      loadBtn.addEventListener('click', () => {
+        state = JSON.parse(JSON.stringify(entry.snapshot));
+        dom.domainSelect.value = state.domainId || 'general';
+        dom.requestInput.value = state.mode === 'thread' && state.threadMessages[0]
+          ? state.threadMessages[0].text
+          : (state.originalText || '');
+        persistState();
+        renderAll();
+        dom.savedDrawer.classList.add('hidden');
+        showToast(`Loaded "${entry.title}"`);
+      });
+
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'icon-btn icon-btn-danger';
+      delBtn.textContent = 'Delete';
+      delBtn.addEventListener('click', () => {
+        Auth.deleteSavedBrief(session ? session.userId : 'guest', entry.id);
+        renderSavedBriefs();
+        showToast('Removed saved brief');
+      });
+
+      actions.appendChild(loadBtn);
+      actions.appendChild(delBtn);
+
+      card.appendChild(title);
+      card.appendChild(meta);
+      card.appendChild(actions);
+      dom.savedBriefsList.appendChild(card);
+    });
+  }
+
   function renderSampleChips() {
     dom.sampleButtons.innerHTML = '';
     SAMPLES.forEach((sample) => {
@@ -248,7 +371,6 @@
       dom.sampleButtons.appendChild(btn);
     });
 
-    // Thread sample chip
     const threadBtn = document.createElement('button');
     threadBtn.type = 'button';
     threadBtn.className = 'sample-chip';
@@ -268,7 +390,12 @@
     const chips = dom.sampleButtons.querySelectorAll('.sample-chip');
     chips.forEach((chip) => {
       if (chip.dataset.sampleId === SAMPLE_THREAD.id) {
-        chip.classList.toggle('active', state.mode === 'thread' && state.threadMessages.length === SAMPLE_THREAD.messages.length && state.threadMessages[0].text === SAMPLE_THREAD.messages[0].text);
+        chip.classList.toggle(
+          'active',
+          state.mode === 'thread' &&
+          state.threadMessages.length === SAMPLE_THREAD.messages.length &&
+          state.threadMessages[0].text === SAMPLE_THREAD.messages[0].text
+        );
         return;
       }
       const match = SAMPLES.find((s) => s.id === chip.dataset.sampleId);
@@ -280,6 +407,118 @@
   function bindEvents() {
     window.addEventListener('hashchange', checkUrlHashRoute);
 
+    // Auth View Events
+    dom.btnOpenAuth.addEventListener('click', () => {
+      if (session && session.mode === 'authenticated') {
+        dom.savedDrawer.classList.toggle('hidden');
+        if (!dom.savedDrawer.classList.contains('hidden')) renderSavedBriefs();
+      } else {
+        openAuthView('signin');
+      }
+    });
+
+    dom.authTabSignIn.addEventListener('click', () => switchAuthTab('signin'));
+    dom.authTabRegister.addEventListener('click', () => switchAuthTab('register'));
+
+    dom.btnFillDemo.addEventListener('click', () => {
+      switchAuthTab('signin');
+      dom.loginEmail.value = Auth.DEMO_EMAIL;
+      dom.loginPassword.value = Auth.DEMO_PASS;
+      showToast('Filled demo credentials — click Sign In');
+    });
+
+    document.querySelectorAll('.toggle-pw').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const target = document.getElementById(btn.dataset.target);
+        if (!target) return;
+        const isPw = target.type === 'password';
+        target.type = isPw ? 'text' : 'password';
+        btn.textContent = isPw ? 'Hide' : 'Show';
+      });
+    });
+
+    const exitAuthAsGuest = () => {
+      closeAuthView();
+      showToast('Continuing in Guest workspace');
+    };
+    dom.btnAuthGuest.addEventListener('click', exitAuthAsGuest);
+    dom.btnGuestBottom.addEventListener('click', exitAuthAsGuest);
+
+    dom.signInForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      dom.authErrorBanner.classList.add('hidden');
+      const res = await Auth.signIn(dom.loginEmail.value, dom.loginPassword.value);
+      if (res.error) {
+        dom.authErrorBanner.textContent = res.error;
+        dom.authErrorBanner.classList.remove('hidden');
+        return;
+      }
+      session = res.session;
+      renderAccountUi();
+      renderSavedBriefs();
+      closeAuthView();
+      showToast(`Signed in as ${session.name}`);
+    });
+
+    dom.registerForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      dom.authErrorBanner.classList.add('hidden');
+      const res = await Auth.register({
+        name: dom.regName.value,
+        studio: dom.regStudio.value,
+        email: dom.regEmail.value,
+        password: dom.regPassword.value
+      });
+      if (res.error) {
+        dom.authErrorBanner.textContent = res.error;
+        dom.authErrorBanner.classList.remove('hidden');
+        return;
+      }
+      session = res.session;
+      renderAccountUi();
+      renderSavedBriefs();
+      closeAuthView();
+      showToast(`Account created — welcome, ${session.name}`);
+    });
+
+    // Saved Drawer Events
+    dom.btnToggleSavedDrawer.addEventListener('click', () => {
+      dom.savedDrawer.classList.toggle('hidden');
+      if (!dom.savedDrawer.classList.contains('hidden')) {
+        dom.saveBriefNameInput.value = (state.brief && state.brief.projectTitle) || '';
+        renderSavedBriefs();
+      }
+    });
+
+    dom.btnCloseSavedDrawer.addEventListener('click', () => {
+      dom.savedDrawer.classList.add('hidden');
+    });
+
+    dom.btnSignOut.addEventListener('click', () => {
+      session = Auth.logout();
+      renderAccountUi();
+      renderSavedBriefs();
+      dom.savedDrawer.classList.add('hidden');
+      showToast('Signed out to Guest workspace');
+    });
+
+    dom.btnSaveProfile.addEventListener('click', () => {
+      session = Auth.updateProfile({
+        name: dom.profileNameInput.value,
+        studio: dom.profileStudioInput.value
+      });
+      renderAccountUi();
+      showToast('Outreach signature saved');
+    });
+
+    dom.btnSaveCurrentBrief.addEventListener('click', () => {
+      const label = dom.saveBriefNameInput.value.trim() || (state.brief && state.brief.projectTitle) || 'Brief Review';
+      Auth.saveBriefSnapshot(session ? session.userId : 'guest', state, label);
+      renderSavedBriefs();
+      showToast(`Saved "${label}" to history`);
+    });
+
+    // Workspace Input Events
     dom.domainSelect.addEventListener('change', () => {
       reanalyzeCurrentMode();
       renderAgencyRules();
@@ -380,7 +619,6 @@
       });
     });
 
-    // Agency Rules Panel
     dom.btnToggleAgencyRules.addEventListener('click', () => {
       const hidden = dom.agencyRulesPanel.classList.toggle('hidden');
       if (!hidden) renderAgencyRules();
@@ -415,7 +653,6 @@
       reanalyzeCurrentMode();
     });
 
-    // Brief Fields
     dom.briefInputs.forEach((input) => {
       input.addEventListener('input', () => {
         const key = input.dataset.briefKey;
@@ -514,12 +751,12 @@
       const msg = Exporter.formatClientMessage(
         state.questions,
         dom.toggleGreeting.checked,
-        dom.questionFormatSelect.value
+        dom.questionFormatSelect.value,
+        session
       );
       copyAndToast(msg, 'Client questions copied');
     });
 
-    // Improvement 2: Clarification Link, Preview & Auto-Sync
     dom.btnCopyClarifyLink.addEventListener('click', async () => {
       const openQ = (state.questions || []).filter((q) => q.included !== false && !q.resolved && q.text.trim());
       if (openQ.length === 0) {
@@ -587,7 +824,7 @@
     });
 
     dom.btnCopyAll.addEventListener('click', () => {
-      copyAndToast(Exporter.formatFullMarkdown(state), 'Full brief review copied (Markdown)');
+      copyAndToast(Exporter.formatFullMarkdown(state, session), 'Full brief review copied (Markdown)');
     });
 
     dom.btnDownloadMd.addEventListener('click', () => {
@@ -596,9 +833,40 @@
         .replace(/[^a-z0-9]+/g, '-')
         .replace(/^-|-$/g, '')
         .slice(0, 48) || 'briefready-review';
-      Exporter.downloadMarkdown(`${slug}.md`, Exporter.formatFullMarkdown(state));
+      Exporter.downloadMarkdown(`${slug}.md`, Exporter.formatFullMarkdown(state, session));
       showToast('Downloaded Markdown file');
     });
+  }
+
+  function switchAuthTab(tab) {
+    const isSignIn = tab === 'signin';
+    dom.authTabSignIn.classList.toggle('active', isSignIn);
+    dom.authTabSignIn.setAttribute('aria-selected', String(isSignIn));
+    dom.authTabRegister.classList.toggle('active', !isSignIn);
+    dom.authTabRegister.setAttribute('aria-selected', String(!isSignIn));
+    dom.signInForm.classList.toggle('hidden', !isSignIn);
+    dom.registerForm.classList.toggle('hidden', isSignIn);
+    dom.authErrorBanner.classList.add('hidden');
+  }
+
+  function openAuthView(tab) {
+    switchAuthTab(tab || 'signin');
+    dom.mainWorkspace.classList.add('hidden');
+    dom.savedDrawer.classList.add('hidden');
+    dom.clientResponseView.classList.add('hidden');
+    dom.authView.classList.remove('hidden');
+  }
+
+  function closeAuthView() {
+    dom.authView.classList.add('hidden');
+    dom.mainWorkspace.classList.remove('hidden');
+    if (window.location.hash === '#login') {
+      try {
+        history.replaceState(null, '', window.location.href.split('#')[0]);
+      } catch (_) {
+        window.location.hash = '';
+      }
+    }
   }
 
   function switchInputMode(mode) {
@@ -676,13 +944,18 @@
       const decoded = decodeClarificationPayload(hash);
       previewingClientView = false;
       openClientResponseView(decoded.payload, decoded.error, false);
+    } else if (hash === '#login') {
+      openAuthView('signin');
     } else if (!previewingClientView) {
       closeClientResponseView();
+      dom.authView.classList.add('hidden');
     }
   }
 
   function openClientResponseView(payload, errorMsg, isLocalPreview) {
     dom.mainWorkspace.classList.add('hidden');
+    dom.authView.classList.add('hidden');
+    dom.savedDrawer.classList.add('hidden');
     dom.workspaceTopActions.classList.add('hidden');
     dom.clientResponseView.classList.remove('hidden');
     dom.clientReplyPreviewWrap.classList.add('hidden');
@@ -1130,6 +1403,9 @@
   function setHighlight(id) {
     activeHighlightId = activeHighlightId === id ? null : id;
     renderQuotedOriginal();
+    const activeSpan = dom.quotedOriginal.querySelector('.hl-active');
+    if (activeSpan) activeSpan.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+
     document.querySelectorAll('.finding-item').forEach((card) => {
       const match = card.dataset.itemId === activeHighlightId;
       card.classList.toggle('highlighted', match);
@@ -1409,7 +1685,6 @@
         persistState();
       });
 
-      // Inline Resolve bar (closes loose end between Missing -> Confirmed & Brief)
       const resolveRow = document.createElement('div');
       resolveRow.className = 'resolve-inline';
 
@@ -1432,7 +1707,6 @@
         }
         const synced = parseAndSyncClientReply(`- ${answer}`, state, { customDomains });
         if (synced.state) {
-          // Ensure this specific missing rule is removed even if wording was freeform
           synced.state.missing = synced.state.missing.filter((m) => m.id !== item.id);
           const rules = getActiveDomainRules(synced.state.domainId || 'general', customDomains);
           synced.state.readiness = computeCompletenessAndRisk(

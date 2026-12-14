@@ -12,10 +12,14 @@
       .join('\n');
   }
 
-  function formatFullMarkdown(state) {
+  function formatFullMarkdown(state, senderProfile) {
     const lines = [];
     lines.push(`# ${state.brief.projectTitle || 'Project Brief Review'}`);
     lines.push('');
+    if (senderProfile && senderProfile.name && senderProfile.name !== 'Guest User') {
+      const studioPart = senderProfile.studio ? ` (${senderProfile.studio})` : '';
+      lines.push(`**Prepared by:** ${senderProfile.name}${studioPart}`);
+    }
     lines.push(
       `**Completeness & Risk:** ${state.readiness.label} ` +
       `(${state.confirmed.length} confirmed, ${state.unclear.length} unclear, ${state.missing.length} missing)`
@@ -128,7 +132,7 @@
       .join('\n');
   }
 
-  function formatClientMessage(questions, includeGreeting, formatMode) {
+  function formatClientMessage(questions, includeGreeting, formatMode, senderProfile) {
     const active = (questions || []).filter((q) => q.included !== false && !q.resolved && q.text.trim());
     if (active.length === 0) {
       return 'No open client questions selected.';
@@ -143,12 +147,17 @@
 
     if (!includeGreeting) return body;
 
+    const sigParts = [];
+    if (senderProfile && senderProfile.name && senderProfile.name !== 'Guest User') sigParts.push(senderProfile.name);
+    if (senderProfile && senderProfile.studio) sigParts.push(senderProfile.studio);
+    const signOff = sigParts.length > 0 ? `\nBest regards,\n${sigParts.join(' · ')}` : '';
+
     return [
       'Thanks for sending over your project request! Before I lock in the final scope, timeline, and quote, could you confirm these quick details?',
       '',
       body,
       '',
-      'You can reply with numbered answers (1, 2, 3...) and I will update the project brief right away.'
+      'You can reply with numbered answers (1, 2, 3...) and I will update the project brief right away.' + (signOff ? `\n${signOff}` : '')
     ].join('\n');
   }
 

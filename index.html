@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>BriefReady — Turn Vague Requests into Clear, Editable Briefs</title>
+  <title>BriefReady — Grounded Project Brief Review &amp; Client Clarification</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2317202a'/%3E%3Ctext x='16' y='21' font-family='sans-serif' font-size='13' font-weight='700' fill='%23fff' text-anchor='middle'%3EBR%3C/text%3E%3C/svg%3E" />
   <link rel="stylesheet" href="styles.css" />
 </head>
@@ -14,22 +14,115 @@
         <div class="brand-mark" aria-hidden="true">BR</div>
         <div>
           <h1 class="brand-title">BriefReady</h1>
-          <p class="brand-subtitle">Separate confirmed facts from unclear wording and missing decisions — without inventing assumptions.</p>
+          <p class="brand-subtitle">Turn vague client messages into grounded, editable briefs — zero invented assumptions.</p>
         </div>
       </div>
 
       <div class="topbar-actions" id="workspaceTopActions">
-        <span class="privacy-pill" title="All text analysis runs locally in your browser">
+        <span class="privacy-pill" title="All text analysis and saved briefs run locally in your browser">
           <span class="dot-local" aria-hidden="true"></span>
           Local &amp; Private
         </span>
         <span id="saveStatus" class="save-status" aria-live="polite">Saved locally</span>
-        <button type="button" id="btnPrintPdf" class="btn btn-secondary">Print / PDF</button>
-        <button type="button" id="btnCopyAll" class="btn btn-primary">Copy Full Review</button>
-        <button type="button" id="btnDownloadMd" class="btn btn-secondary">Download .md</button>
+        <button type="button" id="btnToggleSavedDrawer" class="btn btn-secondary btn-sm">
+          Saved Briefs (<span id="savedCountBadge">0</span>)
+        </button>
+        <button type="button" id="btnOpenAuth" class="btn btn-secondary btn-sm account-btn">
+          <span id="accountAvatar" class="account-avatar" aria-hidden="true">G</span>
+          <span id="accountLabel">Guest · Sign In</span>
+        </button>
+        <button type="button" id="btnPrintPdf" class="btn btn-secondary btn-sm">Print / PDF</button>
+        <button type="button" id="btnCopyAll" class="btn btn-primary btn-sm">Copy Full Review</button>
+        <button type="button" id="btnDownloadMd" class="btn btn-secondary btn-sm">Download .md</button>
       </div>
     </div>
   </header>
+
+  <!-- LOGIN / CREATE ACCOUNT PAGE VIEW (#login or Sign In button) -->
+  <main id="authView" class="auth-view hidden" aria-label="Account Sign In and Registration">
+    <div class="auth-shell card">
+      <div class="auth-aside">
+        <span class="auth-kicker">Workspace Access</span>
+        <h2 class="auth-heading">Save client briefs, custom rules, and studio signatures.</h2>
+        <p class="auth-copy">Sign in locally to organize multiple client reviews, keep your custom agency checklists, and auto-sign outgoing clarification messages.</p>
+
+        <ul class="auth-perks">
+          <li><strong>Saved Brief History:</strong> Switch cleanly between active client enquiries and revisions.</li>
+          <li><strong>Studio Sign-Off:</strong> Automatically sign copied client messages with your name &amp; studio.</li>
+          <li><strong>100% Browser-Local:</strong> Credentials and briefs stay in your browser — never sent to an external server.</li>
+        </ul>
+
+        <div class="auth-demo-box">
+          <div><strong>Demo Account:</strong> <code>demo@briefready.app</code></div>
+          <div><strong>Password:</strong> <code>BriefReady2026!</code></div>
+          <button type="button" id="btnFillDemo" class="btn btn-secondary btn-sm" style="margin-top:8px;">Fill Demo Credentials</button>
+        </div>
+      </div>
+
+      <div class="auth-panel">
+        <div class="auth-panel-top">
+          <div class="mode-switch" role="tablist" aria-label="Authentication mode" style="margin-bottom:0; flex:1;">
+            <button type="button" id="authTabSignIn" class="mode-btn active" role="tab" aria-selected="true">Sign In</button>
+            <button type="button" id="authTabRegister" class="mode-btn" role="tab" aria-selected="false">Create Account</button>
+          </div>
+          <button type="button" id="btnAuthGuest" class="btn btn-ghost btn-sm">Continue as Guest</button>
+        </div>
+
+        <div id="authErrorBanner" class="auth-error hidden" role="alert"></div>
+
+        <!-- Sign In Form -->
+        <form id="signInForm" class="auth-form" novalidate>
+          <div class="field-group">
+            <label for="loginEmail">Email Address</label>
+            <input type="email" id="loginEmail" class="field-input" placeholder="you@studio.com" autocomplete="email" required />
+          </div>
+
+          <div class="field-group">
+            <label for="loginPassword">Password</label>
+            <div class="password-wrap">
+              <input type="password" id="loginPassword" class="field-input" placeholder="Enter your password" autocomplete="current-password" required />
+              <button type="button" class="btn btn-ghost btn-sm toggle-pw" data-target="loginPassword">Show</button>
+            </div>
+          </div>
+
+          <button type="submit" class="btn btn-primary" style="width:100%;">Sign In to BriefReady</button>
+        </form>
+
+        <!-- Register Form -->
+        <form id="registerForm" class="auth-form hidden" novalidate>
+          <div class="field-group">
+            <label for="regName">Full Name</label>
+            <input type="text" id="regName" class="field-input" placeholder="e.g., Anurudh Jaiswal" autocomplete="name" required />
+          </div>
+
+          <div class="field-group">
+            <label for="regStudio">Studio / Agency Name (optional)</label>
+            <input type="text" id="regStudio" class="field-input" placeholder="e.g., Eclipse_Coder_ Studio" autocomplete="organization" />
+          </div>
+
+          <div class="field-group">
+            <label for="regEmail">Email Address</label>
+            <input type="email" id="regEmail" class="field-input" placeholder="you@studio.com" autocomplete="email" required />
+          </div>
+
+          <div class="field-group">
+            <label for="regPassword">Password (min 6 characters)</label>
+            <div class="password-wrap">
+              <input type="password" id="regPassword" class="field-input" placeholder="Create a password" autocomplete="new-password" required />
+              <button type="button" class="btn btn-ghost btn-sm toggle-pw" data-target="regPassword">Show</button>
+            </div>
+          </div>
+
+          <button type="submit" class="btn btn-primary" style="width:100%;">Create Account &amp; Enter Workspace</button>
+        </form>
+
+        <div class="auth-footer-note">
+          <span>Evaluating or in a hurry?</span>
+          <button type="button" id="btnGuestBottom" class="link-btn">Open workspace immediately as Guest →</button>
+        </div>
+      </div>
+    </div>
+  </main>
 
   <!-- DEDICATED CLIENT CLARIFICATION VIEW (#respond=... or Preview) -->
   <main id="clientResponseView" class="client-view hidden" aria-label="Client Clarification Response View">
@@ -61,6 +154,43 @@
     </div>
   </main>
 
+  <!-- SAVED BRIEFS & PROFILE DRAWER -->
+  <section id="savedDrawer" class="saved-drawer hidden" aria-label="Saved Briefs and Workspace Profile">
+    <div class="saved-drawer-inner card">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">Workspace Profile &amp; Saved Briefs</h2>
+          <p class="card-hint">Save multiple client brief reviews, restore previous audits, or configure your client outreach signature.</p>
+        </div>
+        <div class="card-actions">
+          <button type="button" id="btnSignOut" class="btn btn-ghost btn-sm hidden">Sign Out</button>
+          <button type="button" id="btnCloseSavedDrawer" class="btn btn-ghost btn-sm">Close</button>
+        </div>
+      </div>
+
+      <div class="drawer-grid">
+        <div class="profile-box">
+          <span class="sample-label">Outreach Signature</span>
+          <div class="profile-fields">
+            <input type="text" id="profileNameInput" class="field-input" placeholder="Your name (e.g., Anurudh)" aria-label="Your name" />
+            <input type="text" id="profileStudioInput" class="field-input" placeholder="Studio / Agency (optional)" aria-label="Studio name" />
+            <button type="button" id="btnSaveProfile" class="btn btn-secondary btn-sm">Save Signature</button>
+          </div>
+
+          <div class="save-snapshot-row">
+            <input type="text" id="saveBriefNameInput" class="field-input" placeholder="Label to save current brief..." aria-label="Saved brief name" />
+            <button type="button" id="btnSaveCurrentBrief" class="btn btn-primary btn-sm">Save Current Brief</button>
+          </div>
+        </div>
+
+        <div class="saved-list-wrap">
+          <span class="sample-label">Saved Brief History</span>
+          <div id="savedBriefsList" class="saved-briefs-list"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <!-- MAIN BRIEFREADY WORKSPACE -->
   <main id="mainWorkspace" class="workspace">
     <!-- LEFT COLUMN: Input / Thread Timeline + Quoted Original -->
@@ -68,7 +198,7 @@
       <section class="card card-input">
         <div class="card-header">
           <div>
-            <h2 class="card-title">1. Client Request &amp; Domain</h2>
+            <h2 class="card-title"><span class="step-num">1</span> Client Request &amp; Domain</h2>
             <p class="card-hint">Paste one message or switch to Thread Timeline for multi-message chats.</p>
           </div>
           <button type="button" id="btnClearInput" class="btn btn-ghost btn-sm">Clear</button>
@@ -118,7 +248,7 @@
           </div>
         </div>
 
-        <!-- Thread Timeline View (Improvement 1) -->
+        <!-- Thread Timeline View -->
         <div id="threadInputWrap" class="hidden">
           <div id="threadMessagesList" class="thread-list"></div>
           <div class="input-footer">
@@ -154,7 +284,7 @@
 
     <!-- RIGHT COLUMN: Completeness/Risk, Thread Diff, Findings, Brief, Checklist, Questions + Auto-Sync -->
     <section class="pane-right" aria-label="Brief Review Results">
-      <!-- Completeness & Scope-Risk Bar (Improvement 3) -->
+      <!-- Completeness & Scope-Risk Bar -->
       <div class="readiness-bar card">
         <div class="readiness-left">
           <div class="stat-pills">
@@ -185,7 +315,7 @@
         </div>
       </div>
 
-      <!-- Custom Agency Rules & Risk Templates Drawer (Improvement 3) -->
+      <!-- Custom Agency Rules & Risk Templates Drawer -->
       <section id="agencyRulesPanel" class="card hidden" aria-label="Custom Agency Rules and Risk Templates">
         <div class="card-header">
           <div>
@@ -201,7 +331,7 @@
         <div id="agencyRulesList" class="rules-list"></div>
       </section>
 
-      <!-- Thread Revision Diff Summary (Improvement 1) -->
+      <!-- Thread Revision Diff Summary -->
       <section id="threadDiffSection" class="card review-section hidden" data-section="findings" aria-label="Thread Revision Diff">
         <div class="card-header">
           <div>
@@ -223,7 +353,7 @@
               <div>
                 <h2 class="card-title">
                   <span class="badge badge-confirmed">Confirmed</span>
-                  Explicit Requirements
+                  Explicit Requirements &amp; Exclusions
                 </h2>
                 <p class="card-hint">Stated directly in the request or synced from client replies, with verbatim citations.</p>
               </div>
@@ -266,7 +396,7 @@
       <section class="card review-section" data-section="brief">
         <div class="card-header">
           <div>
-            <h2 class="card-title">2. Editable Draft Brief</h2>
+            <h2 class="card-title"><span class="step-num">2</span> Editable Draft Brief</h2>
             <p class="card-hint">Built strictly from confirmed facts. Unresolved fields remain <code>To be confirmed</code>.</p>
           </div>
           <div class="card-actions">
@@ -327,7 +457,7 @@
       <section class="card review-section" data-section="checklist">
         <div class="card-header">
           <div>
-            <h2 class="card-title">3. Deliverables Checklist</h2>
+            <h2 class="card-title"><span class="step-num">3</span> Deliverables Checklist</h2>
             <p class="card-hint">Track confirmed deliverables separately from items still marked <code>To be confirmed</code>.</p>
           </div>
           <div class="card-actions">
@@ -339,11 +469,11 @@
         <div id="checklistContainer" class="checklist-list"></div>
       </section>
 
-      <!-- SECTION: Prioritised Client Questions + Clarification Link & Auto-Sync Parser (Improvement 2) -->
+      <!-- SECTION: Prioritised Client Questions + Clarification Link & Auto-Sync Parser -->
       <section class="card review-section" data-section="questions">
         <div class="card-header">
           <div>
-            <h2 class="card-title">4. Client Questions, Clarification Link &amp; Reply Sync</h2>
+            <h2 class="card-title"><span class="step-num">4</span> Client Questions, Clarification Link &amp; Reply Sync</h2>
             <p class="card-hint">Copy questions, share an interactive Client Clarification Link, or paste their reply below to auto-update the brief.</p>
           </div>
           <div class="card-actions">
@@ -360,7 +490,6 @@
           </div>
         </div>
 
-        <!-- Clarification Share Bar -->
         <div class="clarify-share-bar">
           <div class="clarify-share-text">
             <strong>Interactive Client Clarification View:</strong> Send a link or standalone HTML form containing only open <code>To be confirmed</code> questions.
@@ -374,7 +503,6 @@
 
         <div id="questionsContainer" class="questions-list"></div>
 
-        <!-- Auto-Sync Client Reply Box -->
         <div class="autosync-box">
           <div class="card-header" style="margin-bottom: 8px;">
             <div>
@@ -406,6 +534,7 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
+  <script defer src="js/auth.js"></script>
   <script defer src="js/domains.js"></script>
   <script defer src="js/samples.js"></script>
   <script defer src="js/analyzer.js"></script>
