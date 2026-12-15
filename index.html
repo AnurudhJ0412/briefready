@@ -8,15 +8,22 @@
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <header class="topbar">
+  <header class="topbar" id="topHeader">
     <div class="topbar-inner">
       <div class="brand">
         <div class="brand-mark" aria-hidden="true">BR</div>
         <div>
           <h1 class="brand-title">BriefReady</h1>
-          <p class="brand-subtitle">Turn vague client messages into grounded, editable briefs — zero invented assumptions.</p>
+          <p class="brand-subtitle">Turn vague client messages into grounded briefs — zero invented assumptions.</p>
         </div>
       </div>
+
+      <nav class="header-nav" aria-label="Workspace sections">
+        <a href="#section-input" class="nav-link" data-jump-filter="all">1. Input</a>
+        <a href="#section-findings" class="nav-link" data-jump-filter="findings">2. Findings</a>
+        <a href="#section-brief" class="nav-link" data-jump-filter="brief">3. Draft Brief</a>
+        <a href="#section-questions" class="nav-link" data-jump-filter="questions">4. Client Sync</a>
+      </nav>
 
       <div class="topbar-actions" id="workspaceTopActions">
         <span class="privacy-pill" title="All text analysis and saved briefs run locally in your browser">
@@ -25,15 +32,15 @@
         </span>
         <span id="saveStatus" class="save-status" aria-live="polite">Saved locally</span>
         <button type="button" id="btnToggleSavedDrawer" class="btn btn-secondary btn-sm">
-          Saved Briefs (<span id="savedCountBadge">0</span>)
+          Saved (<span id="savedCountBadge">0</span>)
         </button>
         <button type="button" id="btnOpenAuth" class="btn btn-secondary btn-sm account-btn">
           <span id="accountAvatar" class="account-avatar" aria-hidden="true">G</span>
           <span id="accountLabel">Guest · Sign In</span>
         </button>
         <button type="button" id="btnPrintPdf" class="btn btn-secondary btn-sm">Print / PDF</button>
-        <button type="button" id="btnCopyAll" class="btn btn-primary btn-sm">Copy Full Review</button>
-        <button type="button" id="btnDownloadMd" class="btn btn-secondary btn-sm">Download .md</button>
+        <button type="button" id="btnCopyAll" class="btn btn-primary btn-sm">Copy Review</button>
+        <button type="button" id="btnDownloadMd" class="btn btn-secondary btn-sm">.md</button>
       </div>
     </div>
   </header>
@@ -43,13 +50,13 @@
     <div class="auth-shell card">
       <div class="auth-aside">
         <span class="auth-kicker">Workspace Access</span>
-        <h2 class="auth-heading">Save client briefs, custom rules, and studio signatures.</h2>
-        <p class="auth-copy">Sign in locally to organize multiple client reviews, keep your custom agency checklists, and auto-sign outgoing clarification messages.</p>
+        <h2 class="auth-heading">Sign in fast or jump straight into your workspace.</h2>
+        <p class="auth-copy">Connect with Google, Facebook, or GitHub, use email credentials, or start immediately as a Guest with zero friction.</p>
 
         <ul class="auth-perks">
           <li><strong>Saved Brief History:</strong> Switch cleanly between active client enquiries and revisions.</li>
           <li><strong>Studio Sign-Off:</strong> Automatically sign copied client messages with your name &amp; studio.</li>
-          <li><strong>100% Browser-Local:</strong> Credentials and briefs stay in your browser — never sent to an external server.</li>
+          <li><strong>100% Browser-Local:</strong> Credentials and briefs stay in your browser — no server delay.</li>
         </ul>
 
         <div class="auth-demo-box">
@@ -65,10 +72,28 @@
             <button type="button" id="authTabSignIn" class="mode-btn active" role="tab" aria-selected="true">Sign In</button>
             <button type="button" id="authTabRegister" class="mode-btn" role="tab" aria-selected="false">Create Account</button>
           </div>
-          <button type="button" id="btnAuthGuest" class="btn btn-ghost btn-sm">Continue as Guest</button>
+          <button type="button" id="btnAuthGuest" class="btn btn-ghost btn-sm">Skip to Workspace</button>
         </div>
 
         <div id="authErrorBanner" class="auth-error hidden" role="alert"></div>
+
+        <!-- Social Sign-In Buttons -->
+        <div class="social-auth-group" aria-label="Social sign-in options">
+          <button type="button" class="social-btn social-google" data-provider="google">
+            <span class="social-badge" aria-hidden="true">G</span>
+            <span>Continue with Google</span>
+          </button>
+          <button type="button" class="social-btn social-facebook" data-provider="facebook">
+            <span class="social-badge" aria-hidden="true">f</span>
+            <span>Continue with Facebook</span>
+          </button>
+          <button type="button" class="social-btn social-github" data-provider="github">
+            <span class="social-badge" aria-hidden="true">GH</span>
+            <span>Continue with GitHub</span>
+          </button>
+        </div>
+
+        <div class="auth-divider"><span>or use email</span></div>
 
         <!-- Sign In Form -->
         <form id="signInForm" class="auth-form" novalidate>
@@ -117,7 +142,7 @@
         </form>
 
         <div class="auth-footer-note">
-          <span>Evaluating or in a hurry?</span>
+          <span>Want zero setup right now?</span>
           <button type="button" id="btnGuestBottom" class="link-btn">Open workspace immediately as Guest →</button>
         </div>
       </div>
@@ -194,7 +219,7 @@
   <!-- MAIN BRIEFREADY WORKSPACE -->
   <main id="mainWorkspace" class="workspace">
     <!-- LEFT COLUMN: Input / Thread Timeline + Quoted Original -->
-    <aside class="pane-left" aria-label="Project Request Input and Original Quote">
+    <aside class="pane-left" id="section-input" aria-label="Project Request Input and Original Quote">
       <section class="card card-input">
         <div class="card-header">
           <div>
@@ -346,7 +371,7 @@
       </section>
 
       <!-- SECTION: Findings Breakdown -->
-      <section class="review-section" data-section="findings">
+      <section class="review-section" id="section-findings" data-section="findings">
         <div class="findings-grid">
           <article class="card finding-card finding-confirmed">
             <div class="card-header">
@@ -393,7 +418,7 @@
       </section>
 
       <!-- SECTION: Editable Draft Project Brief -->
-      <section class="card review-section" data-section="brief">
+      <section class="card review-section" id="section-brief" data-section="brief">
         <div class="card-header">
           <div>
             <h2 class="card-title"><span class="step-num">2</span> Editable Draft Brief</h2>
@@ -454,7 +479,7 @@
       </section>
 
       <!-- SECTION: Deliverables Checklist -->
-      <section class="card review-section" data-section="checklist">
+      <section class="card review-section" id="section-checklist" data-section="checklist">
         <div class="card-header">
           <div>
             <h2 class="card-title"><span class="step-num">3</span> Deliverables Checklist</h2>
@@ -470,7 +495,7 @@
       </section>
 
       <!-- SECTION: Prioritised Client Questions + Clarification Link & Auto-Sync Parser -->
-      <section class="card review-section" data-section="questions">
+      <section class="card review-section" id="section-questions" data-section="questions">
         <div class="card-header">
           <div>
             <h2 class="card-title"><span class="step-num">4</span> Client Questions, Clarification Link &amp; Reply Sync</h2>
@@ -531,6 +556,30 @@
       </section>
     </section>
   </main>
+
+  <footer class="site-footer" id="siteFooter">
+    <div class="footer-inner">
+      <div class="footer-brand">
+        <div class="brand-mark brand-mark-sm" aria-hidden="true">BR</div>
+        <div>
+          <strong class="footer-title">BriefReady</strong>
+          <p class="footer-note">Grounded brief extraction, thread diffing, and client reply sync — 100% client-side in your browser.</p>
+        </div>
+      </div>
+
+      <div class="footer-links">
+        <a href="#topHeader" class="footer-link">Back to Top</a>
+        <button type="button" id="footerOpenAuth" class="footer-link-btn">Account &amp; Social Sign-In</button>
+        <button type="button" id="footerOpenSaved" class="footer-link-btn">Saved Briefs</button>
+        <button type="button" id="footerCopyMd" class="footer-link-btn">Copy Markdown</button>
+        <a href="tests/test_runner.html" class="footer-link">Test Suite</a>
+      </div>
+
+      <div class="footer-meta">
+        <span>Zero external servers · LocalStorage persistent</span>
+      </div>
+    </div>
+  </footer>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
