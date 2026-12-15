@@ -1,5 +1,5 @@
 /**
- * BriefReady — Round 3 Workspace, Login/Profile, Saved Briefs & Client Clarification Controller
+ * BriefReady — Round 3 Workspace, Social/Local Login, Saved Briefs & Client Clarification Controller
  */
 (function (global) {
   'use strict';
@@ -60,6 +60,9 @@
     // Auth / Login View
     dom.authView = document.getElementById('authView');
     dom.btnOpenAuth = document.getElementById('btnOpenAuth');
+    dom.footerOpenAuth = document.getElementById('footerOpenAuth');
+    dom.footerOpenSaved = document.getElementById('footerOpenSaved');
+    dom.footerCopyMd = document.getElementById('footerCopyMd');
     dom.accountAvatar = document.getElementById('accountAvatar');
     dom.accountLabel = document.getElementById('accountLabel');
     dom.authTabSignIn = document.getElementById('authTabSignIn');
@@ -76,6 +79,7 @@
     dom.btnFillDemo = document.getElementById('btnFillDemo');
     dom.btnAuthGuest = document.getElementById('btnAuthGuest');
     dom.btnGuestBottom = document.getElementById('btnGuestBottom');
+    dom.socialBtns = Array.from(document.querySelectorAll('.social-btn[data-provider]'));
 
     // Saved Briefs & Profile Drawer
     dom.btnToggleSavedDrawer = document.getElementById('btnToggleSavedDrawer');
@@ -182,6 +186,7 @@
     dom.briefInputs = Array.from(document.querySelectorAll('[data-brief-key]'));
     dom.tabBtns = Array.from(document.querySelectorAll('.tab-btn'));
     dom.reviewSections = Array.from(document.querySelectorAll('.review-section'));
+    dom.navLinks = Array.from(document.querySelectorAll('.nav-link[data-jump-filter]'));
   }
 
   function loadCustomDomains() {
@@ -404,8 +409,27 @@
     });
   }
 
+  function setActiveFilter(filterName) {
+    activeFilter = filterName || 'all';
+    dom.tabBtns.forEach((b) => {
+      const active = b.dataset.filter === activeFilter;
+      b.classList.toggle('active', active);
+      b.setAttribute('aria-selected', String(active));
+    });
+    applySectionFilter();
+  }
+
   function bindEvents() {
     window.addEventListener('hashchange', checkUrlHashRoute);
+
+    dom.navLinks.forEach((link) => {
+      link.addEventListener('click', () => {
+        closeAuthView();
+        closeClientResponseView();
+        const targetFilter = link.dataset.jumpFilter;
+        if (targetFilter) setActiveFilter(targetFilter);
+      });
+    });
 
     // Auth View Events
     dom.btnOpenAuth.addEventListener('click', () => {
@@ -415,6 +439,40 @@
       } else {
         openAuthView('signin');
       }
+    });
+
+    if (dom.footerOpenAuth) {
+      dom.footerOpenAuth.addEventListener('click', () => openAuthView('signin'));
+    }
+    if (dom.footerOpenSaved) {
+      dom.footerOpenSaved.addEventListener('click', () => {
+        closeAuthView();
+        dom.savedDrawer.classList.remove('hidden');
+        renderSavedBriefs();
+      });
+    }
+    if (dom.footerCopyMd) {
+      dom.footerCopyMd.addEventListener('click', () => {
+        copyAndToast(Exporter.formatFullMarkdown(state, session), 'Full brief review copied (Markdown)');
+      });
+    }
+
+    dom.socialBtns.forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        if (!Auth || !Auth.signInWithProvider) return;
+        dom.authErrorBanner.classList.add('hidden');
+        const res = await Auth.signInWithProvider(btn.dataset.provider);
+        if (res.error) {
+          dom.authErrorBanner.textContent = res.error;
+          dom.authErrorBanner.classList.remove('hidden');
+          return;
+        }
+        session = res.session;
+        renderAccountUi();
+        renderSavedBriefs();
+        closeAuthView();
+        showToast(`Signed in with ${res.providerLabel}`);
+      });
     });
 
     dom.authTabSignIn.addEventListener('click', () => switchAuthTab('signin'));
@@ -608,15 +666,7 @@
     });
 
     dom.tabBtns.forEach((btn) => {
-      btn.addEventListener('click', () => {
-        activeFilter = btn.dataset.filter;
-        dom.tabBtns.forEach((b) => {
-          const active = b === btn;
-          b.classList.toggle('active', active);
-          b.setAttribute('aria-selected', String(active));
-        });
-        applySectionFilter();
-      });
+      btn.addEventListener('click', () => setActiveFilter(btn.dataset.filter));
     });
 
     dom.btnToggleAgencyRules.addEventListener('click', () => {
