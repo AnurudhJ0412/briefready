@@ -1,9 +1,6 @@
 /**
- * BriefReady — Browser-Local Authentication, Workspace Profile & Saved Briefs
- *
- * Provides optional account sign-in, registration, demo access, sender signature,
- * and per-account saved brief history stored locally in the browser (localStorage).
- * Guest access always remains available without sign-in.
+ * BriefReady — Browser-Local Authentication, Social Providers,
+ * Workspace Profile & Saved Briefs
  */
 (function (global) {
   'use strict';
@@ -14,6 +11,30 @@
 
   const DEMO_EMAIL = 'demo@briefready.app';
   const DEMO_PASS = 'BriefReady2026!';
+
+  const SOCIAL_PROVIDERS = {
+    google: {
+      id: 'google',
+      label: 'Google',
+      name: 'Google Workspace User',
+      email: 'google.user@briefready.local',
+      studio: 'Google Connected'
+    },
+    facebook: {
+      id: 'facebook',
+      label: 'Facebook',
+      name: 'Facebook Studio User',
+      email: 'facebook.user@briefready.local',
+      studio: 'Facebook Connected'
+    },
+    github: {
+      id: 'github',
+      label: 'GitHub',
+      name: 'GitHub Developer',
+      email: 'github.dev@briefready.local',
+      studio: 'GitHub Connected'
+    }
+  };
 
   async function hashPassword(password) {
     const raw = `briefready-salt::${String(password || '')}`;
@@ -28,7 +49,6 @@
         // Fallback below for file://
       }
     }
-    // Deterministic non-crypto fallback for file:// testing only
     let h1 = 0x811c9dc5;
     for (let i = 0; i < raw.length; i += 1) {
       h1 ^= raw.charCodeAt(i);
@@ -91,6 +111,40 @@
     return getSession();
   }
 
+  async function signInWithProvider(providerKey) {
+    const key = String(providerKey || '').toLowerCase();
+    const prov = SOCIAL_PROVIDERS[key];
+    if (!prov) {
+      return { error: 'Unsupported sign-in provider.' };
+    }
+
+    const users = await ensureDemoUser();
+    let user = users.find((u) => u.email === prov.email);
+    if (!user) {
+      user = {
+        id: `user-${key}`,
+        name: prov.name,
+        studio: prov.studio,
+        email: prov.email,
+        provider: prov.id,
+        createdAt: new Date().toISOString().slice(0, 10)
+      };
+      users.push(user);
+      writeJson(USERS_KEY, users);
+    }
+
+    const session = {
+      mode: 'authenticated',
+      userId: user.id,
+      name: user.name,
+      studio: user.studio || '',
+      email: user.email,
+      provider: prov.id
+    };
+    writeJson(SESSION_KEY, session);
+    return { session, providerLabel: prov.label };
+  }
+
   async function signIn(email, password) {
     const cleanEmail = String(email || '').trim().toLowerCase();
     const cleanPass = String(password || '');
@@ -104,7 +158,10 @@
     const users = await ensureDemoUser();
     const user = users.find((u) => u.email === cleanEmail);
     if (!user) {
-      return { error: 'No local account found for that email. Try Create Account or Demo Sign-In.' };
+      return { error: 'No local account found for that email. Try Create Account, Social Sign-In, or Demo Sign-In.' };
+    }
+    if (!user.passHash) {
+      return { error: 'This account uses social sign-in. Use its provider button or Create Account.' };
     }
     const passHash = await hashPassword(cleanPass);
     if (user.passHash !== passHash) {
@@ -181,14 +238,11 @@
         users[idx].studio = nextSession.studio;
         writeJson(USERS_KEY, users);
       }
-      writeJson(SESSION_KEY, nextSession);
-    } else {
-      writeJson(SESSION_KEY, nextSession);
     }
+    writeJson(SESSION_KEY, nextSession);
     return nextSession;
   }
 
-  // --- Saved Briefs History per User/Guest ---
   function listSavedBriefs(userId) {
     const all = readJson(SAVED_KEY, {});
     const owner = userId || 'guest';
@@ -232,9 +286,11 @@
   global.BriefReady.Auth = {
     DEMO_EMAIL,
     DEMO_PASS,
+    SOCIAL_PROVIDERS,
     ensureDemoUser,
     getSession,
     signIn,
+    signInWithProvider,
     register,
     logout,
     updateProfile,
