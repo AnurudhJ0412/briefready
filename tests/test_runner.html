@@ -6,6 +6,7 @@
 </head>
 <body>
   <pre id="results"></pre>
+  <script src="../js/workspace-data.js"></script>
   <script src="../js/auth.js"></script>
   <script src="../js/domains.js"></script>
   <script src="../js/samples.js"></script>
@@ -15,6 +16,7 @@
     (async function () {
       const {
         Auth,
+        WorkspaceData,
         analyzeRequest,
         analyzeThread,
         Domains,
@@ -142,6 +144,14 @@
 
       const signedMsg = Exporter.formatClientMessage(r1.questions, true, 'plain', okLogin.session);
       assert('Client outreach message includes signed-in studio signature', signedMsg.includes('Anurudh Jaiswal') && signedMsg.includes('Eclipse_Coder_ Studio'));
+
+      // Social provider sign-in auto-links Gmail & Magic Link
+      const googleLogin = await Auth.signInWithProvider('Google', { name: 'Maya Dev', email: 'maya@studio.io' });
+      const intList = Auth.loadIntegrations();
+      assert('Google sign-in creates authenticated session and links Gmail integration', Boolean(googleLogin.session && googleLogin.session.provider === 'Google' && intList.find((i) => i.id === 'gmail').connected));
+      const magicLogin = await Auth.signInWithMagicLink('client@example.com');
+      assert('Magic link login validates email and signs in cleanly', Boolean(magicLogin.session && magicLogin.session.provider === 'Magic Link'));
+      assert('Inbox feed includes multi-source threads for Hub', WorkspaceData.INBOX_THREADS.length >= 4);
       Auth.logout();
 
       // --- Edge Cases & Resilience ---

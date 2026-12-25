@@ -1,8 +1,8 @@
-# BriefReady — Grounded Project Brief Review
+# BriefReady — Grounded Project Brief Review & Client Clarification
 
 **BriefReady** turns informal, vague client messages (emails, WhatsApp chats, or Slack threads) into structured, editable, assumption-free project briefs. It separates **Confirmed** requirements from **Unclear** wording and **Missing** decisions, quotes the original request verbatim, generates a **Deliverables Checklist**, and produces **Prioritised Client Questions** ready to share and sync back.
 
-Built as a **zero-dependency, privacy-first web application**—no login, no backend server, and no external API keys required.
+Built as a **zero-dependency, privacy-first web application**—no backend server, no external API keys, and zero login wall required for evaluators.
 
 ---
 
@@ -25,43 +25,25 @@ cd briefready
 
 ---
 
-## Core Workflow & Features
+## Multi-Page Architecture & Navigation
 
-1. **Paste Client Request & Quote Preservation**  
-   Paste any raw request (or load a built-in sample). The **Original Request (Quoted)** pane preserves the client's exact text with interactive `Confirmed` (emerald) and `Unclear` (amber) phrase highlights linked to every finding.
-2. **Three-Way Grounded Audit**  
-   - **Confirmed**: Explicit deliverables, pages, features, dates, budgets, responsibilities, business context (`"for our bakery"`), explicit out-of-scope exclusions (`"no online ordering"`), and technical constraints—each cited with an exact verbatim substring.
-   - **Unclear**: Subjective adjectives (`"modern"`, `"make it pop"`, `"seo-friendly"`), unbounded timelines (`"quickly"`, `"ASAP"`), open-ended quantifiers (`"etc."`), and hedged/negated clauses (`"maybe online ordering"`, `"not sure about photos yet"`).
-   - **Missing**: Omitted scoping decisions weighted by risk, with an inline **Resolve** input to confirm answers directly.
-3. **Optional Sign-In, Studio Signature & Saved Briefs History**  
-   - Opens directly into the workspace as **Guest** (zero sign-in wall for evaluators), with an optional **Sign In / Create Account** page (`#login` or the topbar **Guest · Sign In** button, including 1-click **Demo Credentials**: `demo@briefready.app` / `BriefReady2026!`).
-   - Save multiple client brief reviews per account inside **Saved Briefs**, restore or delete previous audits, and configure your **Outreach Signature** (`Name · Studio`) to auto-sign copied client clarification messages and Markdown reports.
-3. **Editable Draft Brief & Deliverables Checklist**  
-   All unstated fields default strictly to **`To be confirmed`**. Every section, checklist item, and question can be edited inline and persists automatically in `localStorage`.
-4. **Multi-Format Export**  
-   One-click **Copy Full Review**, **Download `.md`**, **Copy Brief**, **Copy Checklist**, **Copy Message** (Plain WhatsApp/Slack or Markdown), and **Print / PDF**.
+Use the sticky glassmorphic header or **`Cmd+K` / `Ctrl+K`** quick-search palette to jump between dedicated, context-separated views:
+
+1. **Landing / Home (`#/`):** Product overview, live interactive audit preview in the hero, Bento workflow grid, Before-vs-After showcase, interactive Use-Case Switcher, and FAQ.
+2. **Sign In & Registration (`#/login`):** Split-screen auth view with **Continue with Google** (links Gmail), **Facebook**, **Microsoft** (links Outlook), **Slack**, **Magic Link**, and **Email/Password** (`demo@briefready.app` / `BriefReady2026!`), plus instant **Continue as Guest →**.
+3. **Connected Inbox & Intake Hub (`#/hub`):** Live metric cards, radial clarity ring, filterable **Gmail / Outlook / Slack / WhatsApp** intake feed with one-click **Scan Thread →**, and saved brief history.
+4. **Brief Review Workspace (`#/brief`):** Split-screen workspace with Single Message / **Thread Timeline** mode, verbatim **Original Request (Quoted)** highlighting, **Confirmed / Unclear / Missing** cards (with inline **Resolve**), editable **Draft Brief** (`To be confirmed` defaults), and **Deliverables Checklist**.
+5. **Client Sync Center (`#/client-sync`):** Manage `P1`–`P3` client questions, copy Plain or Markdown outreach messages (with Studio Signature), copy `#respond=...` **Clarification Links**, download standalone `.html` client forms, and run the **Auto-Sync Client Reply** parser.
+6. **Integrations (`#/integrations`):** Interactive toggles and auto-scan settings for **Gmail**, **Microsoft Outlook**, **Slack**, **WhatsApp Import**, **Notion**, **Linear / Jira**, and **Google Calendar**.
+7. **Agency Rules & Settings (`#/settings`):** Customize domain-specific risk rules & acceptance criteria, configure your outreach signature, switch Light/Dark themes, and export/import `localStorage` JSON backups.
 
 ---
 
 ## Round 3 Improvements Implemented
 
-### 1. Multi-Message Thread & Revision Diff Engine
-- Switch to **Thread Timeline** mode (or click **+ Follow-up** from Single Message mode) to enter sequential timestamped client messages.
-- Automatically diffs each follow-up message against prior messages to surface:
-  - **Scope Additions** (`+` new deliverables or features)
-  - **Resolved Gaps** (previously missing requirements answered later in the thread)
-  - **Contradictions & Scope Creep Risks** (e.g., deadline moved earlier or budget lowered while scope stays the same or expands).
-- Tags extracted findings with their source message and timestamp (`Message 2 · 2026-12-11 14:15`).
-
-### 2. Interactive Client Clarification Link & Auto-Sync Parser
-- **Copy Clarification Link** encodes the project title, quoted request, and open `"To be confirmed"` questions into a self-contained `#respond=...` URL hash (or **Preview Client View** / **Download Form (.html)**).
-- Opening a `#respond=...` link renders a focused **Client Clarification View** where the client answers only the open questions and generates a formatted reply. Malformed links are handled gracefully with a clear recovery banner.
-- Pasting the client's reply into **Auto-Sync Client Reply** and clicking **Parse & Sync Answers** resolves matching `Missing` and `Unclear` items into `Confirmed` requirements, updates `To be confirmed` brief fields and checklist items, and marks answered questions as resolved.
-
-### 3. Domain-Specific Risk Scoring & Custom Agency Checklists
-- Select a project domain (**General Project**, **Website / Marketing**, **E-Commerce Store**, **Mobile App**, **UI/UX Design**, **SaaS / Web App**) or click **Auto-detect**.
-- **Completeness & Scope-Risk Scorer** computes weighted completeness percentage and `Low` / `Moderate` / `High` risk level based on domain-specific dependencies (e.g., payment gateways & catalog size for E-Commerce; App Store accounts & backend APIs for Mobile Apps).
-- Open **Agency Rules** to enable/disable rules, adjust risk levels, customize tailored acceptance criteria (injected into the Draft Brief's Definition of Done), or add custom agency checks.
+1. **Multi-Message Thread & Revision Diff Engine:** Sequential timestamped messages are compared automatically to flag **Scope Additions**, **Resolved Gaps**, and **Contradictions** (earlier deadlines, reduced budgets, platform switches).
+2. **Interactive Client Clarification Link & Auto-Sync Parser:** `#respond=...` URLs and standalone `.html` forms let clients answer only open `"To be confirmed"` questions; pasting replies back promotes matching `Missing`/`Unclear` items into `Confirmed` and updates the Draft Brief & Checklist.
+3. **Domain-Specific Risk Scoring & Custom Agency Checklists:** 6 domain presets (`General`, `Website / Marketing`, `E-Commerce`, `Mobile App`, `UI/UX Design`, `SaaS / Web App`) with weighted Completeness/Scope-Risk scoring and user-editable agency rule templates.
 
 ---
 
@@ -69,35 +51,31 @@ cd briefready
 
 ```text
 briefready/
-├── index.html             # Main workspace + Client Clarification View (#respond=...)
-├── styles.css             # Responsive editorial UI & print/PDF stylesheet
-├── README.md              # Setup, architecture, and usage documentation
-├── .nojekyll              # Ensures clean static hosting on GitHub Pages
+├── index.html               # Multi-page shell, SVG logo, header, footer & Cmd+K modal
+├── styles.css               # Light/Dark editorial SaaS design system & print stylesheet
+├── README.md                # Setup, architecture, and usage documentation
+├── .nojekyll                # Ensures clean static hosting on GitHub Pages
 ├── js/
-│   ├── auth.js            # Browser-local login, registration, studio profile & saved briefs history
-│   ├── domains.js         # Domain presets, high-risk dependency rules & acceptance criteria
-│   ├── samples.js         # Single-message presets, 3-message thread sample & sample reply
-│   ├── analyzer.js        # Deterministic extractor, thread diff engine, URL codec & reply auto-sync
-│   ├── exporter.js        # Markdown, checklist, chat/email & standalone HTML form exporters
-│   └── app.js             # UI controller, inline editing, routing & localStorage persistence
+│   ├── workspace-data.js    # Mock inbox threads, integrations catalog, use cases & FAQs
+│   ├── auth.js              # Browser-local auth (social/magic/email), integrations & saved briefs
+│   ├── domains.js           # Domain presets, high-risk dependency rules & acceptance criteria
+│   ├── samples.js           # Single-message presets, 3-message thread sample & sample reply
+│   ├── analyzer.js          # Deterministic extractor, thread diff engine, URL codec & auto-sync
+│   ├── exporter.js          # Markdown, checklist, chat/email & standalone HTML form exporters
+│   └── app.js               # Hash router, Cmd+K palette & multi-view state controller
 └── tests/
-    └── test_runner.html   # 39 automated browser assertions (core, Round 3, auth & edge cases)
+    └── test_runner.html     # 42 automated browser assertions
 ```
 
 ---
 
 ## Running Automated Tests
 
-Open `tests/test_runner.html` in any browser (or serve via `python -m http.server 8000` and visit `http://localhost:8000/tests/test_runner.html`) to run all **39 automated assertions** covering:
-- Verbatim extraction & hedging/negation guards
-- Multi-message thread diff & contradiction detection
-- Clarification link encoding/decoding, corrupt-link safety & idempotent reply auto-sync
-- Domain risk scoring & custom agency rule injection
-- Edge cases (empty input, punctuation-only input, XSS payloads, oversized 50k+ char inputs)
+Open `tests/test_runner.html` in any browser (or serve via `python -m http.server 8000` and visit `http://localhost:8000/tests/test_runner.html`) to run all **42 automated assertions**.
 
 ---
 
-## Team & License
+## Team
 
 - **Team:** `Eclipse_Coder_` (Solo Participant) — **Anurudh Jaiswal** (`jaiswalanurudh9@gmail.com`)
 - **Repository:** https://github.com/AnurudhJ0412/briefready

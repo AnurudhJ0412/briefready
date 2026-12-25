@@ -11,6 +11,8 @@
   const USERS_KEY = 'briefready_users_v1';
   const SESSION_KEY = 'briefready_session_v1';
   const SAVED_KEY = 'briefready_saved_briefs_v1';
+  const INTEGRATIONS_KEY = 'briefready_integrations_v1';
+  const THEME_KEY = 'briefready_theme_v1';
 
   const DEMO_EMAIL = 'demo@briefready.app';
   const DEMO_PASS = 'BriefReady2026!';
@@ -113,6 +115,7 @@
 
     const session = {
       mode: 'authenticated',
+      provider: 'email',
       userId: user.id,
       name: user.name,
       studio: user.studio || '',
@@ -120,6 +123,129 @@
     };
     writeJson(SESSION_KEY, session);
     return { session };
+  }
+
+  async function signInWithProvider(providerName, overrides) {
+    const provider = String(providerName || 'Google').trim();
+    const cleanName = String((overrides && overrides.name) || `${provider} User`).trim();
+    const cleanEmail = String((overrides && overrides.email) || `${provider.toLowerCase()}.user@briefready.app`).trim().toLowerCase();
+    const cleanStudio = String((overrides && overrides.studio) || '').trim();
+
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      return { error: 'Please enter a valid email address.' };
+    }
+    if (cleanName.length < 2) {
+      return { error: 'Please enter a display name (at least 2 characters).' };
+    }
+
+    const users = await ensureDemoUser();
+    let user = users.find((u) => u.email === cleanEmail);
+    if (!user) {
+      user = {
+        id: `user-${provider.toLowerCase()}-${Date.now()}`,
+        name: cleanName,
+        studio: cleanStudio,
+        email: cleanEmail,
+        provider,
+        passHash: '',
+        createdAt: new Date().toISOString().slice(0, 10)
+      };
+      users.push(user);
+      writeJson(USERS_KEY, users);
+    }
+
+    const session = {
+      mode: 'authenticated',
+      provider,
+      userId: user.id,
+      name: user.name || cleanName,
+      studio: user.studio || cleanStudio,
+      email: user.email
+    };
+    writeJson(SESSION_KEY, session);
+
+    // Auto-link matching integration if applicable
+    const providerMap = { Google: 'gmail', Microsoft: 'outlook', Slack: 'slack' };
+    if (providerMap[provider]) {
+      setIntegrationConnected(providerMap[provider], true);
+    }
+    return { session };
+  }
+
+  async function signInWithMagicLink(email) {
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      return { error: 'Enter a valid email address for your magic link.' };
+    }
+    const localName = cleanEmail.split('@')[0].replace(/[._-]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+    return signInWithProvider('Magic Link', {
+      name: localName || 'BriefReady User',
+      email: cleanEmail
+    });
+  }
+
+  function loadIntegrations() {
+    const defaults = (global.BriefReady.WorkspaceData && global.BriefReady.WorkspaceData.DEFAULT_INTEGRATIONS) || [];
+    const saved = readJson(INTEGRATIONS_KEY, null);
+    if (!Array.isArray(saved) || saved.length === 0) {
+      return defaults.map((d) => ({ ...d }));
+    }
+    return defaults.map((d) => {
+      const match = saved.find((s) => s.id === d.id);
+      return match ? { ...d, connected: Boolean(match.connected), autoScan: Boolean(match.autoScan) } : { ...d };
+    });
+  }
+
+  function saveIntegrations(list) {
+    writeJson(INTEGRATIONS_KEY, list);
+  }
+
+  function setIntegrationConnected(id, connected) {
+    const list = loadIntegrations();
+    const target = list.find((item) => item.id === id);
+    if (target) {
+      target.connected = Boolean(connected);
+      saveIntegrations(list);
+    }
+    return list;
+  }
+
+  function getTheme() {
+    try {
+      const t = localStorage.getItem(THEME_KEY);
+      return t === 'dark' ? 'dark' : 'light';
+    } catch (_) {
+      return 'light';
+    }
+  }
+
+  function setTheme(theme) {
+    const val = theme === 'dark' ? 'dark' : 'light';
+    try {
+      localStorage.setItem(THEME_KEY, val);
+    } catch (_) {
+      // ignore
+    }
+    return val;
+  }
+
+  async function resetLocalPassword(email, newPassword) {
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    const cleanPass = String(newPassword || '');
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      return { error: 'Enter a valid registered email address.' };
+    }
+    if (cleanPass.length < 6) {
+      return { error: 'New password must be at least 6 characters.' };
+    }
+    const users = await ensureDemoUser();
+    const idx = users.findIndex((u) => u.email === cleanEmail);
+    if (idx < 0) {
+      return { error: 'No local account found with that email.' };
+    }
+    users[idx].passHash = await hashPassword(cleanPass);
+    writeJson(USERS_KEY, users);
+    return { ok: true };
   }
 
   async function register(details) {
@@ -235,11 +361,19 @@
     ensureDemoUser,
     getSession,
     signIn,
+    signInWithProvider,
+    signInWithMagicLink,
+    resetLocalPassword,
     register,
     logout,
     updateProfile,
     listSavedBriefs,
     saveBriefSnapshot,
-    deleteSavedBrief
+    deleteSavedBrief,
+    loadIntegrations,
+    saveIntegrations,
+    setIntegrationConnected,
+    getTheme,
+    setTheme
   };
 })(window);
